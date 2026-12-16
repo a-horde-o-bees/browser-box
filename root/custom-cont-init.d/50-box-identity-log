@@ -1,9 +1,10 @@
 #!/usr/bin/with-contenv bash
-# Appends one line per boot describing how this machine looks from outside.
-# Comparing lines across wakes shows whether it stays "the same machine":
-# same machine id, region, egress IP, and a volume that kept its files.
+# Appends one line per boot describing how the box looks from outside, so
+# changes Google might notice show up: the outgoing address and where it
+# appears to be, whether the volume (and with it the profile) is the same
+# one as before, and the Chromium version.
 
-DIR=/config/nkcc
+DIR=/config/box
 LOG="${DIR}/boot-log.txt"
 mkdir -p "${DIR}"
 
@@ -19,8 +20,6 @@ field() { sed -n "s/^$1=//p"; }
 T4=$(trace -4); T6=$(trace -6)
 
 echo "$(date -u +%FT%TZ)" \
-  "machine=${FLY_MACHINE_ID:-unknown}" \
-  "region=${FLY_REGION:-unknown}" \
   "egress_ipv4=$(echo "${T4}" | field ip)" \
   "egress_ipv6=$(echo "${T6}" | field ip)" \
   "seen_at=$(echo "${T4}" | field colo)/$(echo "${T4}" | field loc)" \

@@ -1,0 +1,41 @@
+# Runs the browser box and its Cloudflare Tunnel on one computer.
+# Settings and secrets come from .env next to this file (copy .env.example).
+# See README.md.
+
+name: ${BOX_NAME:?set BOX_NAME in .env}
+
+services:
+  browser:
+    build: .
+    image: ${BOX_NAME}:local
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      TZ: ${TZ:-America/New_York}
+      PUID: "1000"
+      PGID: "1000"
+      BOX_GUI_USER: ${BOX_GUI_USER:-box}
+      BOX_GUI_PASSWORD: ${BOX_GUI_PASSWORD:?set BOX_GUI_PASSWORD in .env}
+      BOX_AGENT_TOKEN: ${BOX_AGENT_TOKEN:?set BOX_AGENT_TOKEN in .env}
+      BOX_AGENT_ACCESS: ${BOX_AGENT_ACCESS:-on}
+    volumes:
+      - profile:/config
+    ports:
+      # This computer only; everyone else comes in through the tunnel.
+      - "127.0.0.1:${BOX_LOCAL_PORT:-8080}:8080"
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    depends_on:
+      - browser
+
+volumes:
+  # Holds the browser profile, so it is the box's identity to Google.
+  # External, so no compose command can delete it; created once in setup.
+  profile:
+    external: true
+    name: ${BOX_NAME}-profile

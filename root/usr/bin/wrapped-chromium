@@ -1,8 +1,8 @@
 #!/bin/bash
 # Replaces the image's launcher. Differences from upstream:
-#  - profile pinned to /config/browser-profile (on the Fly volume)
+#  - profile pinned to /config/browser-profile (on the persistent volume)
 #  - reopens the last session's tabs on start
-#  - debugging port for Claude only when NKCC_AGENT_ACCESS=on, bound to
+#  - debugging port for Claude only when BOX_AGENT_ACCESS=on, bound to
 #    127.0.0.1 so only the local Playwright MCP service can reach it
 
 BIN=/usr/bin/chromium
@@ -18,7 +18,7 @@ if [ "${PIXELFLUX_WAYLAND,,}" == "true" ]; then
 fi
 
 AGENT_FLAGS=()
-if [ "${NKCC_AGENT_ACCESS:-on}" == "on" ]; then
+if [ "${BOX_AGENT_ACCESS:-on}" == "on" ]; then
   AGENT_FLAGS=(--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222)
 fi
 

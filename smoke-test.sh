@@ -9,7 +9,7 @@
 set -euo pipefail
 
 IMAGE="${1:?usage: smoke-test.sh <image>}"
-NAME="nkcc-browser-smoke-$$"
+NAME="browser-box-smoke-$$"
 PORT=18080
 DATA="$(mktemp -d)"
 TOKEN="$(openssl rand -hex 24)"
@@ -25,11 +25,11 @@ code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
 start() {
   docker run -d --name "${NAME}" --shm-size=1g -p "${PORT}:8080" \
-    -e PUID=1000 -e PGID=1000 -e NKCC_GUI_USER=nkcc \
-    -e NKCC_GUI_PASSWORD="${PASS}" -e NKCC_AGENT_TOKEN="${TOKEN}" \
+    -e PUID=1000 -e PGID=1000 -e BOX_GUI_USER=box \
+    -e BOX_GUI_PASSWORD="${PASS}" -e BOX_AGENT_TOKEN="${TOKEN}" \
     -v "${DATA}:/config" "${IMAGE}" >/dev/null
   for _ in $(seq 1 90); do
-    [ "$(code -u "nkcc:${PASS}" "${URL}/")" = 200 ] && return 0
+    [ "$(code -u "box:${PASS}" "${URL}/")" = 200 ] && return 0
     sleep 2
   done
   fail "web desktop did not come up"
@@ -64,8 +64,8 @@ echo "${OUT}" | grep -q '(current)' || fail "Playwright MCP could not list Chrom
 pass "Claude's endpoint sees Chromium's open tab"
 
 docker restart "${NAME}" >/dev/null
-for _ in $(seq 1 90); do [ "$(code -u "nkcc:${PASS}" "${URL}/")" = 200 ] && break; sleep 2; done
-LOG="$(curl -s -H "Authorization: Bearer ${TOKEN}" "${URL}/nkcc/boot-log")"
+for _ in $(seq 1 90); do [ "$(code -u "box:${PASS}" "${URL}/")" = 200 ] && break; sleep 2; done
+LOG="$(curl -s -H "Authorization: Bearer ${TOKEN}" "${URL}/box/boot-log")"
 echo "${LOG}"
 [ "$(echo "${LOG}" | grep -c volume_created=)" -ge 2 ] || fail "boot log did not survive the restart"
 [ "$(echo "${LOG}" | sed -n 's/.*volume_created=\([^ ]*\).*/\1/p' | sort -u | wc -l)" = 1 ] || fail "volume_created changed across restart"

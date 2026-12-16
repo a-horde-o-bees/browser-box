@@ -1,19 +1,19 @@
 #!/usr/bin/with-contenv bash
 # Front door on :8080. Refuses to start without both secrets, so the box is
 # never reachable without authentication. The secrets come from the
-# root-only files written by custom-cont-init.d/10-nkcc-secrets.
+# root-only files written by custom-cont-init.d/10-box-secrets.
 
-NKCC_AGENT_TOKEN="$(cat /run/nkcc/NKCC_AGENT_TOKEN 2>/dev/null)"
-NKCC_GUI_PASSWORD="$(cat /run/nkcc/NKCC_GUI_PASSWORD 2>/dev/null)"
-export NKCC_AGENT_TOKEN
+BOX_AGENT_TOKEN="$(cat /run/box/BOX_AGENT_TOKEN 2>/dev/null)"
+BOX_GUI_PASSWORD="$(cat /run/box/BOX_GUI_PASSWORD 2>/dev/null)"
+export BOX_AGENT_TOKEN
 
-if [ "${#NKCC_AGENT_TOKEN}" -lt 32 ] || [ "${#NKCC_GUI_PASSWORD}" -lt 12 ]; then
-  echo "[nkcc] NKCC_AGENT_TOKEN (32+ chars) and NKCC_GUI_PASSWORD (12+ chars) must be set as Fly secrets; not starting Caddy." >&2
+if [ "${#BOX_AGENT_TOKEN}" -lt 32 ] || [ "${#BOX_GUI_PASSWORD}" -lt 12 ]; then
+  echo "[box] BOX_AGENT_TOKEN (32+ chars) and BOX_GUI_PASSWORD (12+ chars) must be set (see .env.example); not starting Caddy." >&2
   exec sleep infinity
 fi
 
-NKCC_GUI_PASSWORD_HASH="$(caddy hash-password --plaintext "${NKCC_GUI_PASSWORD}")"
-export NKCC_GUI_PASSWORD_HASH
-export NKCC_GUI_USER="${NKCC_GUI_USER:-nkcc}"
+BOX_GUI_PASSWORD_HASH="$(caddy hash-password --plaintext "${BOX_GUI_PASSWORD}")"
+export BOX_GUI_PASSWORD_HASH
+export BOX_GUI_USER="${BOX_GUI_USER:-box}"
 
 exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile

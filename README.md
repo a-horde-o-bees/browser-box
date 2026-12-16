@@ -1,68 +1,80 @@
-# NKCC Browser Box
+# Browser Box
 
-One always-available Chromium for NKCC's web accounts, hosted on Fly.io. Board members use it through a web desktop; Claude sessions started from this repository use it through Playwright MCP. Sign-ins live in the box, filled from Proton Pass, so any member can reach the organization's accounts without asking someone else to log them in.
+A separate, persistent Chromium for one environment's web accounts. It runs in Docker on a computer you choose. You use it through a web desktop; Claude sessions for this repository use it through Playwright MCP. It keeps the organization's sign-ins out of your own Chrome profiles, and keeps Claude's browser access confined to the one Claude environment that holds this box's token.
 
-**Status:** pilot, not yet deployed. For now it runs on a personal Fly.io account for one user; see *Adding members later*.
+This copy is NKCC's box (`BOX_NAME=nkcc-browser`). The recipe is generic: see *Another box for another repository*.
 
-## Why it is built this way
+**Status:** pilot. Recipe smoke-tested on GitHub; not yet running on a home computer.
 
-Google and other sites lock accounts that appear to sign in from a new device or place every time. The box is designed to look like the same machine on every wake:
+## How it fits together
 
-| Signal sites check | How the box keeps it stable |
-|---|---|
-| Device (cookies, saved profile) | Chromium profile at `/config/browser-profile` on a Fly volume that stays attached to one physical host |
-| Location | One machine, pinned to one region (`iad`, Ashburn VA) |
-| IP address | A static egress IP allocated to the app |
-| Browser details | Same image each deploy; the boot log records the Chromium version |
+```
+your browser ──localhost:8080──┐
+                               ├─ Caddy ─┬─ web desktop (password) ── Chromium ── volume: profile, sign-ins
+Claude session ─ Cloudflare ───┘         └─ /mcp (token) ── Playwright MCP ──┘
+                 Tunnel
+```
 
-It sleeps when nobody is using it (you pay only while it runs) and wakes on the next request.
+- **The computer** runs two containers from `compose.yaml`: the box, and `cloudflared`, which connects out to Cloudflare. No router changes or open ports.
+- **You** open `http://localhost:8080` on that computer, or the tunnel address from elsewhere.
+- **Claude** reaches `https://<address>/mcp` through the tunnel. The Claude environment holds the token as a network secret for that address, and the repository's `.mcp.json` names the address. Sessions in other environments have no token and are refused.
+- **Availability:** whenever that computer is on and Docker is running. When it is off or asleep, Claude's browser tools fail to connect; nothing else breaks.
+
+## Keeping Google from seeing a new device
+
+Google locks or challenges accounts that seem to sign in from new devices or places, which also hits everyone else using a shared account.
+
+- **Same device:** the profile lives in the Docker volume `<BOX_NAME>-profile`. The volume is marked external, so no `docker compose` command can delete it. Rebuilding or updating the box keeps it.
+- **Same place:** the box's outgoing address is the computer's internet connection. Run it on a computer that stays home, so Google sees the same home network you already sign in from.
+- **One copy only:** never run the box with real accounts on a second computer, and never copy the volume. Two copies on the same tunnel would also split Claude's connections between them.
+- **Watch it:** `/box/boot-log` (token required) gets a line on every start with the outgoing address, where it appears to be, whether the volume is the original, and the Chromium version.
 
 ## Parts
 
 | Path | Role |
 |---|---|
 | `Dockerfile` | linuxserver.io Chromium web desktop + Playwright MCP + Caddy |
-| `fly.toml` | Fly app: one machine, 2 GB, volume at `/config`, sleep and wake on demand |
-| `root/usr/bin/wrapped-chromium` | Starts Chromium with the persistent profile; debugging port on 127.0.0.1 only when `NKCC_AGENT_ACCESS=on` |
-| `root/etc/caddy/Caddyfile` | Front door: `/mcp` and `/nkcc/boot-log` need the agent token; everything else needs the desktop password |
+| `compose.yaml` | Runs the box and the tunnel; profile volume; local port bound to this computer only |
+| `.env.example` | Settings and secrets to copy into `.env`, which git ignores |
+| `root/usr/bin/wrapped-chromium` | Starts Chromium with the persistent profile; debugging port on 127.0.0.1 only when `BOX_AGENT_ACCESS=on` |
+| `root/etc/caddy/Caddyfile` | Front door: `/mcp` and `/box/boot-log` need the agent token; everything else needs the desktop password |
+| `root/custom-cont-init.d/10-box-secrets` | Moves the secrets into root-only files in memory so the desktop session and Chromium never receive them |
+| `root/custom-cont-init.d/50-box-identity-log` | Appends the per-start identity line |
 | `root/custom-services.d/` | Runs Caddy and Playwright MCP |
-| `root/custom-cont-init.d/10-nkcc-secrets` | Moves the Fly secrets into root-only files in memory so the desktop session and Chromium never receive them |
-| `root/custom-cont-init.d/50-nkcc-identity-log` | Appends a line per boot: machine id, region, egress IP, volume age, profile present |
-| `smoke-test.sh` | Runs a throwaway copy of a built image and checks the password and token gates, Claude's access to Chromium, and that a restart keeps the profile |
-| `../../.github/workflows/browser-box.yml` | Tests the recipe and asks Fly to rebuild the box, only when the recipe changes |
+| `smoke-test.sh` | Runs a throwaway copy of an image and checks the gates, Claude's access to Chromium, restart persistence, and that no secret lands on the volume |
+| `../../.github/workflows/browser-box.yml` | Runs the smoke test on pull requests that change the recipe |
 
-Fly secrets (set in the Fly dashboard; keep copies in Proton Pass):
+## Setup
 
-- `NKCC_GUI_PASSWORD` — password for the web desktop, username `nkcc`, 12+ characters
-- `NKCC_AGENT_TOKEN` — token Claude sessions present, 32+ letters and digits
+1. **Docker.** Install Docker Desktop (Mac or Windows) or Docker Engine (Linux) on the computer that will host the box. Give Docker at least 4 GB of memory. Images exist for Intel and Apple-silicon machines.
+2. **The repository.** Clone it on that computer and open a terminal in `infra/browser-box`.
+3. **Secrets.** Copy `.env.example` to `.env`. Generate `BOX_GUI_PASSWORD` and `BOX_AGENT_TOKEN` in Proton Pass and save them there.
+4. **Tunnel.** In Cloudflare: Zero Trust → Networks → Tunnels → Create a tunnel (Cloudflared). Name it after the box. Copy its token into `TUNNEL_TOKEN`. Add a public hostname, such as `nkcc-browser.ahordeobees.com`, with service `http://browser:8080`.
+5. **The profile volume**, once ever:
 
-Without both secrets the front door does not start, so the box is never reachable unauthenticated.
+   ```bash
+   docker volume create nkcc-browser-profile
+   ```
 
-## One-time setup
+6. **Start it:**
 
-1. **Fly account.** Create a personal Fly.io account and add a payment method. In it, create an organization named for NKCC and deploy there rather than in the personal organization, so members can be invited to it later without moving anything.
-2. **Fly token.** In the Fly dashboard create a token for that organization. Add it to this repository under Settings → Secrets and variables → Actions as the secret `FLY_API_TOKEN`, and add the organization's short name as the variable `FLY_ORG`.
-3. **Merge** the branch with these files into `main`. Manual workflow runs only appear once the workflow is on `main`.
-4. **Create the app.** Actions → *Browser box (Fly.io)* → Run workflow, action `first-time-setup`. This creates the app and its static egress IP. If the name `nkcc-browser` is taken, change `app` in `fly.toml` and run it again.
-5. **Secrets.** In the Fly dashboard, app → Secrets, add `NKCC_GUI_PASSWORD` and `NKCC_AGENT_TOKEN`. Generate both with Proton Pass and save them there.
-6. **Deploy.** Run the workflow with action `deploy`. The web desktop is then at `https://<app>.fly.dev`.
+   ```bash
+   docker compose up -d --build
+   ```
 
-After setup, the box updates itself only when its recipe changes: a commit to `main` that touches `Dockerfile`, `fly.toml`, or `root/` makes GitHub smoke-test the recipe and then has Fly rebuild the image and restart the same machine. Other commits, including edits to this README, do nothing to the box.
-7. **Connect Claude.** In a Claude session for this repository, ask Claude to connect the browser box. It will ask you to save the agent token as a credential for `<app>.fly.dev` (entered in a secure form, never in chat), which also allows that host. After the pilot, a `.mcp.json` entry makes every session of this repository load the browser tools automatically, and sessions for other projects never see them.
+   It restarts on its own after a reboot while Docker is running. `docker compose down` stops it; the profile stays.
+7. **Connect Claude.** In a Claude session for this repository, ask Claude to connect the browser box. It will ask you to save `BOX_AGENT_TOKEN` as the network secret for the tunnel address, in a secure form, never in chat, and then add the box to `.mcp.json`.
 
 ## Pilot checklist
 
-Run in order; nothing with real accounts happens until step 2.
+1. **Identity, before any accounts.** Restart the box and the computer a few times over a few days. Every line in `/box/boot-log` should show the same `volume_created`, `profile_present=yes` after the first, and your home address.
+2. **Sign-ins.** Set `BOX_AGENT_ACCESS=off` in `.env` and run `docker compose up -d` (Google has refused sign-ins from browsers with a debugging port open). In the web desktop: install Proton Pass from the Chrome Web Store and sign in, set Chromium to *Continue where you left off*, then sign in to the Google accounts. Set it back to `on` and run `docker compose up -d` again.
+3. **Claude access.** From a session in this repository, check that Claude can list tabs, open pages, and read Gmail in each account without Google asking to verify.
+4. **Proton Pass after restarts.** Note whether it needs unlocking after each start, and choose its auto-lock setting accordingly.
 
-1. **Same machine on every wake (no accounts).** Let the box sleep and wake it at least 10 times over a few days, from Claude sessions and from a phone. Then read `/nkcc/boot-log`: every line should show the same `machine`, `region`, `egress_ipv4`, and `volume_created`, with `profile_present=yes` after the first boot. Any change is a stop sign.
-2. **Sign-ins.** Run the workflow with `agent_access=off` (Google has refused sign-ins from browsers with a debugging port open). On the web desktop: install Proton Pass from the Chrome Web Store, sign in to it, set Chromium to *Continue where you left off*, then sign in to both Google accounts. Then deploy again with `agent_access=on`.
-3. **Claude access.** From a repository session, confirm Claude can list tabs, open a page, and read Gmail in each account without Google asking you to verify.
-4. **Sleep behavior.** Try `auto_stop_machines = "suspend"` in `fly.toml`, which may keep open tabs and an unlocked Proton Pass in memory across sleeps. Check whether Proton Pass needs unlocking after each wake under both settings.
-5. **Check costs** in the Fly dashboard after two weeks.
+## Updating
 
-## Adding members later
-
-Invite them to the Fly organization; nothing moves. If the app was deployed in the personal organization instead, `fly apps move` transfers it, with its volume, to another organization you belong to. Whether the static egress IP survives a move is not documented, so plan for one re-verification with Google if it changes. Each member then needs the desktop password (share it through Proton Pass) and their own Claude setup to use the agent token.
+Pull the repository and run `docker compose up -d --build`. The new image starts on the same volume, so sign-ins and identity carry over; only the Chromium version changes, like a normal browser update.
 
 ## Rules for Claude in the box
 
@@ -72,10 +84,10 @@ Invite them to the Fly organization; nothing moves. If the app was deployed in t
 
 ## Security notes
 
-- Anyone with the desktop password controls every account signed in to the box, and the desktop includes a terminal with root access inside the container. Treat the password like the keys to all of NKCC's accounts and rotate it when a board member leaves.
-- Password protection is fine for the pilot. Before relying on the box, put it behind Cloudflare Access with sign-in limited to `@nokillcatcollective.org` accounts.
-- Chromium's debugging port listens only inside the machine; Claude reaches it only through Playwright MCP behind the token.
+- Anyone with the desktop password controls every account signed in to the box, and the desktop includes a terminal with root access inside the container. Treat it as the keys to all of the accounts in it.
+- The tunnel address is public, guarded by the password and token. For more, put the address behind Cloudflare Access: protect the whole hostname with a login limited to your email addresses, plus a bypass rule for `/mcp*` and `/box/*`, which carry their own token.
+- Chromium's debugging port listens only inside the container.
 
-## One copy only
+## Another box for another repository
 
-The Fly box is the only copy. Do not run the image anywhere else with the real accounts signed in: to Google that is a second device, and two devices taking turns on the same accounts is the pattern that gets them locked. `smoke-test.sh` starts throwaway copies with no accounts, which is fine.
+Each box is its own `.env`: a new `BOX_NAME`, token, password, tunnel and hostname, and `BOX_LOCAL_PORT` if two run on one computer. Copy `infra/browser-box` into the other repository, or point a second checkout's `.env` at a new name. Save that box's token only in the Claude environment for that repository, so each environment reaches only its own box. Boxes on one computer share its home address, which is normal for several browsers in one household.

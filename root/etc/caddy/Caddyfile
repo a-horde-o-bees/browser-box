@@ -7,7 +7,7 @@
 :8080 {
 	# Claude: Playwright MCP, bearer token only.
 	handle /mcp* {
-		@denied not header Authorization "Bearer {$NKCC_AGENT_TOKEN}"
+		@denied not header Authorization "Bearer {$BOX_AGENT_TOKEN}"
 		respond @denied "unauthorized" 401
 		reverse_proxy 127.0.0.1:8931 {
 			header_up Host localhost:8931
@@ -16,10 +16,10 @@
 	}
 
 	# Claude: the per-boot identity log, same token.
-	handle /nkcc/boot-log {
-		@denied not header Authorization "Bearer {$NKCC_AGENT_TOKEN}"
+	handle /box/boot-log {
+		@denied not header Authorization "Bearer {$BOX_AGENT_TOKEN}"
 		respond @denied "unauthorized" 401
-		root * /config/nkcc
+		root * /config/box
 		rewrite * /boot-log.txt
 		file_server
 	}
@@ -27,7 +27,7 @@
 	# People: the web desktop, username and password.
 	handle {
 		basic_auth {
-			{$NKCC_GUI_USER} {$NKCC_GUI_PASSWORD_HASH}
+			{$BOX_GUI_USER} {$BOX_GUI_PASSWORD_HASH}
 		}
 		reverse_proxy 127.0.0.1:3000
 	}
