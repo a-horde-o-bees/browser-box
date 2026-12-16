@@ -1,0 +1,32 @@
+#!/usr/bin/with-contenv bash
+# Appends one line per boot describing how this machine looks from outside.
+# Comparing lines across wakes shows whether it stays "the same machine":
+# same machine id, region, egress IP, and a volume that kept its files.
+
+DIR=/config/nkcc
+LOG="${DIR}/boot-log.txt"
+mkdir -p "${DIR}"
+
+if [ ! -f "${DIR}/volume-created" ]; then
+  date -u +%FT%TZ > "${DIR}/volume-created"
+fi
+
+trace() {
+  curl "$1" -fsS --max-time 10 https://cloudflare.com/cdn-cgi/trace 2>/dev/null
+}
+field() { sed -n "s/^$1=//p"; }
+
+T4=$(trace -4); T6=$(trace -6)
+
+echo "$(date -u +%FT%TZ)" \
+  "machine=${FLY_MACHINE_ID:-unknown}" \
+  "region=${FLY_REGION:-unknown}" \
+  "egress_ipv4=$(echo "${T4}" | field ip)" \
+  "egress_ipv6=$(echo "${T6}" | field ip)" \
+  "seen_at=$(echo "${T4}" | field colo)/$(echo "${T4}" | field loc)" \
+  "volume_created=$(cat "${DIR}/volume-created")" \
+  "profile_present=$([ -d /config/browser-profile/Default ] && echo yes || echo no)" \
+  "chromium=$(chromium --version 2>/dev/null | awk '{print $2}')" \
+  >> "${LOG}"
+
+chown -R abc:abc "${DIR}"

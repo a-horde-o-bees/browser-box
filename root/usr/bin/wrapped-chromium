@@ -1,0 +1,36 @@
+#!/bin/bash
+# Replaces the image's launcher. Differences from upstream:
+#  - profile pinned to /config/browser-profile (on the Fly volume)
+#  - reopens the last session's tabs on start
+#  - debugging port for Claude only when NKCC_AGENT_ACCESS=on, bound to
+#    127.0.0.1 so only the local Playwright MCP service can reach it
+
+BIN=/usr/bin/chromium
+PROFILE_DIR=/config/browser-profile
+
+# Clear stale lock files left by an unclean stop.
+if ! pgrep -x chromium > /dev/null; then
+  rm -f "${PROFILE_DIR}"/Singleton*
+fi
+
+if [ "${PIXELFLUX_WAYLAND,,}" == "true" ]; then
+  WAYLAND="--ozone-platform=wayland"
+fi
+
+AGENT_FLAGS=()
+if [ "${NKCC_AGENT_ACCESS:-on}" == "on" ]; then
+  AGENT_FLAGS=(--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222)
+fi
+
+${BIN} \
+  --no-sandbox \
+  --password-store=basic \
+  --simulate-outdated-no-au='Tue, 31 Dec 2099 23:59:59 GMT' \
+  --start-maximized \
+  --test-type \
+  --disable-dev-shm-usage \
+  --restore-last-session \
+  --user-data-dir="${PROFILE_DIR}" \
+  ${WAYLAND} \
+  "${AGENT_FLAGS[@]}" \
+  "$@" > /dev/null 2>&1

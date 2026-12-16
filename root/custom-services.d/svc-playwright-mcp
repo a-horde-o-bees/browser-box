@@ -1,0 +1,19 @@
+#!/usr/bin/with-contenv bash
+# Playwright MCP over HTTP on 127.0.0.1:8931, attached to the running
+# Chromium through its local debugging port. Caddy is the only way in.
+
+if [ "${NKCC_AGENT_ACCESS:-on}" != "on" ]; then
+  echo "[nkcc] NKCC_AGENT_ACCESS is off; Playwright MCP not started." >&2
+  exec sleep infinity
+fi
+
+mkdir -p /config/nkcc/mcp-output
+chown abc:abc /config/nkcc/mcp-output
+
+export HOME=/config
+exec s6-setuidgid abc playwright-mcp \
+  --host 127.0.0.1 \
+  --port 8931 \
+  --cdp-endpoint http://127.0.0.1:9222 \
+  --shared-browser-context \
+  --output-dir /config/nkcc/mcp-output
