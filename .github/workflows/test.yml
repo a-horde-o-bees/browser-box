@@ -4,11 +4,6 @@
 # and no password on the volume; then ./box run the way a person would,
 # local-only.
 #
-# When only documentation (*.md) changed, the package is still made, and
-# published on main since it carries the README, but the build and tests
-# are skipped: nothing they check has changed. A skipped smoke-test counts
-# as passed for a required check.
-#
 # On main, the tested package becomes the latest release:
 #   https://github.com/<owner>/<repo>/releases/latest/download/browser-box.tar.gz
 
@@ -24,33 +19,10 @@ permissions:
   contents: read
 
 jobs:
-  package:
+  smoke-test:
     runs-on: ubuntu-latest
-    outputs:
-      code: ${{ steps.changes.outputs.code }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      # Anything but *.md counts as code. When the earlier commit can't be
-      # found (a manual run, a new or rewritten branch), test anyway.
-      - name: See whether anything but documentation changed
-        id: changes
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          code=true
-          if [ "${GITHUB_EVENT_NAME}" != workflow_dispatch ] && [ -n "${BASE}" ] \
-             && git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
-            changed="$(git diff --name-only "${BASE}" "${GITHUB_SHA}")"
-            printf 'Changed:\n%s\n' "${changed}"
-            if [ -n "${changed}" ] && ! printf '%s\n' "${changed}" | grep -qv '\.md$'; then
-              code=false
-              echo "::notice::Only documentation changed; the build and tests are skipped."
-            fi
-          fi
-          echo "code=${code}" >> "${GITHUB_OUTPUT}"
 
       - name: Package
         run: |
@@ -63,23 +35,7 @@ jobs:
           gzip -9n dist/browser-box.tar
           tar -tzvf dist/browser-box.tar.gz
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: browser-box
-          path: dist/browser-box.tar.gz
-          retention-days: 7
-
-  smoke-test:
-    needs: package
-    if: needs.package.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: browser-box
-          path: dist
-
-      - name: Unpack it
+      - name: Unpack it outside the checkout
         run: mkdir -p "${RUNNER_TEMP}/unpacked" && tar -xzf dist/browser-box.tar.gz -C "${RUNNER_TEMP}/unpacked"
 
       - name: Lint the scripts
@@ -104,13 +60,15 @@ jobs:
           ./box down
           docker volume rm browser-box-profile browser-box-tunnel
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-box
+          path: dist/browser-box.tar.gz
+          retention-days: 7
+
   publish:
-    needs: [package, smoke-test]
-    # Runs after the tests pass, or without them when only documentation changed.
-    if: >-
-      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-      && needs.package.result == 'success'
-      && contains(fromJSON('["success", "skipped"]'), needs.smoke-test.result)
+    needs: smoke-test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
