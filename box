@@ -274,7 +274,7 @@ new_secret() {
 # Shows this run's new logins, and offers to save them to a text file
 # outside this folder. Without a terminal they are not shown.
 show_logins() {
-  local entry label user value answer file dir here
+  local entry label user value answer file dir here host port
   [ "${#NEW_LOGINS[@]}" -gt 0 ] || return 0
   if ! interactive; then
     info "New login made but not shown (no terminal). Run ./box new-secrets in a terminal to get one you can use."
@@ -288,6 +288,8 @@ show_logins() {
   done
 
   here="$(pwd -P)"
+  host="$(env_get BOX_HOSTNAME)"
+  port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
   while true; do
     printf '\n    Also save them to a text file? Press Enter to skip, type y for\n'
     printf '    ~/browserbox-%s-logins.txt, or type another path outside this folder: ' "$(name)"
@@ -310,7 +312,11 @@ show_logins() {
     if ! (
       umask 077
       {
-        printf 'Browser box %s, logins made %s\n' "$(name)" "$(date '+%Y-%m-%d %H:%M')"
+        printf 'Browser box %s, logins made %s\n\n' "$(name)" "$(date '+%Y-%m-%d %H:%M')"
+        if [ "${host}" != none ] && [ -n "${host}" ]; then
+          printf 'Anywhere:          https://%s\n' "${host}"
+        fi
+        printf 'On this computer:  http://localhost:%s\n' "${port}"
         for entry in "${NEW_LOGINS[@]}"; do
           IFS='|' read -r label user value <<<"${entry}"
           printf '\n%s\n  Username: %s\n  Password: %s\n' "${label}" "${user}" "${value}"
