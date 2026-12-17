@@ -174,6 +174,7 @@ Start with `./box status`, then `./box logs`.
 | What you see | Do |
 |---|---|
 | "Docker is not installed" or "not running" | Start Docker Desktop (or the docker service). On Windows, check that *Resources → WSL integration → Ubuntu* is on. |
+| The build fails with "parent snapshot ... does not exist" or another build-cache error | Docker's saved build steps are out of step with its images. Run `docker builder prune -af`, then the same `./box` command again. Volumes and sign-ins are untouched. |
 | "permission denied" talking to Docker, on Linux | Run `sudo usermod -aG docker "$USER"`, then sign out and back in. |
 | "port is already allocated", or nothing at `localhost:8080` | Another program uses the port. Set `BOX_LOCAL_PORT` in `.env` to another, such as `8081`, then `./box up`. |
 | Setup says the address is already in use | Something on the domain already has that name. Choose another, or remove that DNS record first if it is a leftover from an earlier box. |
