@@ -1,6 +1,6 @@
 # Runs the browser box, and its Cloudflare Tunnel when one is set up.
-# Use ./box rather than calling this directly; it writes .env and the
-# tunnel files this reads. See README.md.
+# Use ./box rather than calling this directly; it writes the .env this
+# reads and creates both volumes. See README.md.
 
 name: ${BOX_NAME:?run ./box setup first}
 
@@ -11,12 +11,13 @@ services:
     restart: unless-stopped
     shm_size: 1gb
     environment:
-      TZ: ${TZ:-America/New_York}
+      TZ: ${TZ:-UTC}
       PUID: "1000"
       PGID: "1000"
       BOX_GUI_USER: ${BOX_GUI_USER:-box}
-      BOX_GUI_PASSWORD: ${BOX_GUI_PASSWORD:?run ./box setup first}
-      BOX_AGENT_TOKEN: ${BOX_AGENT_TOKEN:?run ./box setup first}
+      # One-way hashes; the front door refuses to start without them.
+      BOX_GUI_HASH: ${BOX_GUI_HASH:-}
+      BOX_AGENT_HASH: ${BOX_AGENT_HASH:-}
       BOX_AGENT_ACCESS: ${BOX_AGENT_ACCESS:-on}
     volumes:
       - profile:/config
@@ -29,16 +30,23 @@ services:
     image: cloudflare/cloudflared:latest
     profiles: [tunnel]
     restart: unless-stopped
-    user: "${BOX_UID:-65532}:${BOX_GID:-65532}"
-    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    command: >-
+      tunnel --no-autoupdate run
+      --credentials-file /home/nonroot/credentials.json
+      --url http://browser:8080
+      ${BOX_TUNNEL_ID:-no-tunnel-yet}
     volumes:
-      - ./.cloudflared:/etc/cloudflared:ro
+      - tunnel:/home/nonroot:ro
     depends_on:
       - browser
 
+# Both external, so no compose command can delete them; ./box setup creates them.
 volumes:
-  # Holds the browser profile, so it is the box's identity to Google.
-  # External, so no compose command can delete it; ./box setup creates it.
+  # The browser profile: the box's sign-ins and its identity to Google.
   profile:
     external: true
     name: ${BOX_NAME}-profile
+  # The tunnel's credentials, kept out of the folder.
+  tunnel:
+    external: true
+    name: ${BOX_NAME}-tunnel

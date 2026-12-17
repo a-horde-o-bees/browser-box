@@ -4,30 +4,35 @@
 	persist_config off
 }
 
+# Every login is checked against a one-way hash; the box never holds a
+# usable password. Hashes are cached after the first check, so Claude's
+# frequent requests stay fast.
 :8080 {
-	# Claude: Playwright MCP, bearer token only.
+	# Claude: Playwright MCP.
 	handle /mcp* {
-		@denied not header Authorization "Bearer {$BOX_AGENT_TOKEN}"
-		respond @denied "unauthorized" 401
+		basic_auth {
+			claude {$BOX_AGENT_HASH}
+		}
 		reverse_proxy 127.0.0.1:8931 {
 			header_up Host localhost:8931
 			flush_interval -1
 		}
 	}
 
-	# Claude: the per-boot identity log, same token.
+	# Claude: the per-boot identity log.
 	handle /box/boot-log {
-		@denied not header Authorization "Bearer {$BOX_AGENT_TOKEN}"
-		respond @denied "unauthorized" 401
+		basic_auth {
+			claude {$BOX_AGENT_HASH}
+		}
 		root * /config/box
 		rewrite * /boot-log.txt
 		file_server
 	}
 
-	# People: the web desktop, username and password.
+	# People: the web desktop.
 	handle {
 		basic_auth {
-			{$BOX_GUI_USER} {$BOX_GUI_PASSWORD_HASH}
+			{$BOX_GUI_USER} {$BOX_GUI_HASH}
 		}
 		reverse_proxy 127.0.0.1:3000
 	}

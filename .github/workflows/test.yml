@@ -1,0 +1,89 @@
+# Packages the browser box as browser-box.tar.gz, unpacks it outside the
+# checkout, and tests that copy: lint, a throwaway build with no accounts
+# checked for the logins, Claude's access to Chromium, restart persistence,
+# and no password on the volume; then ./box run the way a person would,
+# local-only.
+#
+# On main, the tested package becomes the latest release:
+#   https://github.com/<owner>/<repo>/releases/latest/download/browser-box.tar.gz
+
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package
+        run: |
+          mkdir -p dist stage/browser-box
+          git archive --format=tar --prefix=browser-box/ -o dist/browser-box.tar HEAD
+          printf 'repo=%s\ncommit=%s\npackaged=%s\n' \
+            "${GITHUB_REPOSITORY}" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            > stage/browser-box/box-release
+          tar -rf dist/browser-box.tar -C stage browser-box/box-release
+          gzip -9n dist/browser-box.tar
+          tar -tzvf dist/browser-box.tar.gz
+
+      - name: Unpack it outside the checkout
+        run: mkdir -p "${RUNNER_TEMP}/unpacked" && tar -xzf dist/browser-box.tar.gz -C "${RUNNER_TEMP}/unpacked"
+
+      - name: Lint the scripts
+        run: cd "${RUNNER_TEMP}/unpacked/browser-box" && shellcheck box smoke-test.sh
+
+      - name: Build a test copy
+        run: cd "${RUNNER_TEMP}/unpacked/browser-box" && docker build --pull -t browser-box:test .
+
+      - name: Smoke test it (no accounts, discarded afterwards)
+        run: cd "${RUNNER_TEMP}/unpacked/browser-box" && ./smoke-test.sh browser-box:test
+
+      - name: Run ./box the way a person would (local-only, discarded afterwards)
+        run: |
+          cd "${RUNNER_TEMP}/unpacked/browser-box"
+          ./box setup --local-only
+          grep -q '^BOX_GUI_HASH=.' .env && grep -q '^BOX_AGENT_HASH=.' .env
+          ./box status
+          ./box agent off
+          ./box agent on
+          ./box new-secrets claude
+          ./box update "${GITHUB_WORKSPACE}/dist/browser-box.tar.gz"
+          ./box down
+          docker volume rm browser-box-profile browser-box-tunnel
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-box
+          path: dist/browser-box.tar.gz
+          retention-days: 7
+
+  publish:
+    needs: smoke-test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: browser-box
+
+      - name: Publish as the latest release
+        run: |
+          tag="v$(date -u +%Y.%m.%d)-${GITHUB_SHA::7}"
+          gh release create "${tag}" browser-box.tar.gz --target "${GITHUB_SHA}" \
+            --title "${tag}" --latest \
+            --notes "Get it with: curl -fsSL https://github.com/${GH_REPO}/releases/latest/download/browser-box.tar.gz | tar -xz — then run ./box setup in the browser-box folder. See README.md."

@@ -36,6 +36,6 @@ RUN \
 COPY root/ /
 RUN chmod 755 /usr/bin/wrapped-chromium /custom-cont-init.d/* /custom-services.d/*
 
-# Only Caddy is exposed. It guards the web desktop (password) and the agent
-# endpoint (bearer token). Chromium's debugging port never leaves the machine.
+# Only Caddy is exposed. It guards the web desktop and Claude's endpoint,
+# each with its own login. Chromium's debugging port never leaves the box.
 EXPOSE 8080
