@@ -164,12 +164,13 @@ choose_name() {
   local old answer
   old="$(name)"
   if [ "${old}" = browser-box ]; then old=""; fi
+  printf '\n'
   while true; do
-    printf '\n    Name for this box, such as nkcc or family: lowercase letters, digits,\n'
-    printf '    and dashes. It names the box'"'"'s containers, volumes, and tunnel, and\n'
-    printf '    goes into its address as browserbox-<name>'
-    if [ -n "${old}" ]; then printf ' [%s]' "${old}"; fi
-    printf ': '
+    if [ -n "${old}" ]; then
+      printf '    Name for this box [%s]: ' "${old}"
+    else
+      printf '    Name for this box, such as nkcc (lowercase letters, digits, dashes): '
+    fi
     read -r answer
     answer="$(printf '%s' "${answer}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
     if [ -z "${answer}" ]; then answer="${old}"; fi
@@ -186,19 +187,15 @@ choose_name() {
 # that nothing else already uses it.
 choose_address() {
   local domain host answer
-  printf '\n    The box gets its own address on a domain in your Cloudflare account:\n'
-  printf '        https://browserbox-%s.<your domain>\n' "$(name)"
-  printf '    Only that one new name is added to the domain; nothing on it changes.\n'
   while true; do
-    printf '\n    Your Cloudflare domain (for example example.com),\n'
-    printf '    or "none" to use the box only on this computer: '
+    printf '    Your Cloudflare domain, or "none" for this computer only: '
     read -r answer
     domain="$(clean_host "${answer}")"
     if [ "${domain}" = none ]; then env_set BOX_HOSTNAME none; return 0; fi
     if ! valid_host "${domain}"; then info "\"${answer}\" is not a domain name."; continue; fi
 
     host="browserbox-$(name).${domain}"
-    printf '\n    Your box'"'"'s address:  https://%s\n' "${host}"
+    printf '    Your box'"'"'s address: https://%s\n' "${host}"
     printf '    Press Enter to use it, or type a different address: '
     read -r answer
     if [ -n "${answer}" ]; then host="$(clean_host "${answer}")"; fi
