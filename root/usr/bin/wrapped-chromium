@@ -2,10 +2,10 @@
 # Replaces the image's launcher. Differences from upstream:
 #  - profile pinned to /config/browser-profile (on the persistent volume)
 #  - reopens the last session's tabs on start
-#  - debugging port for Claude only while Claude's access is on (box-agent
+#  - debugging port for agents only while agent access is on (box-agent
 #    keeps that in /config/box/agent-access), bound to 127.0.0.1 so only the
 #    box's own services can reach it
-#  - starts Chromium again when box-agent switches Claude's access, since the
+#  - starts Chromium again when box-agent switches agent access, since the
 #    port can only be opened or closed when Chromium starts
 
 BIN=/usr/bin/chromium

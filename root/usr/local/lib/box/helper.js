@@ -1,9 +1,9 @@
 // The box's own small web service. Caddy is the only way in, over a private
 // socket that the browser inside the box cannot reach, and Caddy checks the
 // login first:
-//   /box/agent  people (desktop login): a page that turns Claude's access
+//   /box/agent  people (desktop login): a page that turns agent access
 //               on or off, made for a phone
-//   /box/mcp    Claude (MCP login): an MCP server with one tool,
+//   /box/mcp    agents (MCP login): an MCP server with one tool,
 //               hand_to_person, and the rules for using the box
 // Usage: node helper.js <socket path>
 'use strict';
@@ -69,7 +69,7 @@ function page(state, note) {
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Claude's access</title>
+<title>Agent access</title>
 <style>
   body { font: 17px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 28rem; padding: 1.5rem; }
   .state { font-size: 1.4rem; font-weight: 600; }
@@ -78,15 +78,15 @@ function page(state, note) {
   .note { background: #eef6ee; padding: 0.6rem 0.8rem; border-radius: 0.4rem; }
   p.small { color: #555; font-size: 0.9rem; }
 </style></head><body>
-<h1>Claude's access</h1>
+<h1>Agent access</h1>
 ${note ? `<p class="note">${esc(note)}</p>` : ''}
-<p class="state">Claude's access is ${on ? 'on' : 'off'}.</p>
+<p class="state">Agent access is ${on ? 'on' : 'off'}.</p>
 <p>${on
-    ? 'Claude can use this browser. Turn it off before signing in to Google, which can refuse sign-ins while it is on.'
-    : 'Claude cannot use this browser. Turn it back on when you have finished signing in.'}</p>
+    ? 'Agents can use this browser. Turn it off before signing in to Google, which can refuse sign-ins while it is on.'
+    : 'Agents cannot use this browser. Turn it back on when you have finished signing in.'}</p>
 <form method="post" action="/box/agent">
   <input type="hidden" name="access" value="${on ? 'off' : 'on'}">
-  <button type="submit">Turn Claude's access ${on ? 'off' : 'on'}</button>
+  <button type="submit">Turn agent access ${on ? 'off' : 'on'}</button>
 </form>
 <p class="small">Switching restarts the browser; its tabs reopen within a few seconds.
 <a href="/">Open the browser</a></p>
@@ -160,7 +160,7 @@ async function handToPerson(args) {
       const r = await bringToFront(args.url.trim());
       tabLine = r.ok ? `The tab "${r.title}" is now in front.` : `Could not bring the tab forward: ${r.why}. Ask them to find it.`;
     } catch (e) {
-      tabLine = `Could not reach the browser to bring the tab forward (${e.message}); Claude's access may be off. Ask them to find the tab.`;
+      tabLine = `Could not reach the browser to bring the tab forward (${e.message}); agent access may be off. Ask them to find the tab.`;
     }
   }
   const local = HOST === 'none' ? ' This box is reachable only on its own computer.' : '';

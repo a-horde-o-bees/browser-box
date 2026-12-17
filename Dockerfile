@@ -1,5 +1,5 @@
 # Browser box: one persistent Chromium used through a web desktop by
-# people and through Playwright MCP by Claude. See README.md.
+# people and through Playwright MCP by AI agents. See README.md.
 
 # Chromium on a Selkies web desktop (linuxserver.io, from their GitHub
 # registry). The profile lives in /config.
@@ -37,6 +37,6 @@ RUN \
 COPY root/ /
 RUN chmod 755 /usr/bin/wrapped-chromium /usr/bin/box-agent /custom-cont-init.d/* /custom-services.d/*
 
-# Only Caddy is exposed. It guards the web desktop and Claude's endpoint,
+# Only Caddy is exposed. It guards the web desktop and the agent endpoints,
 # each with its own login. Chromium's debugging port never leaves the box.
 EXPOSE 8080

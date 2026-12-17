@@ -2,11 +2,11 @@
 # Builds nothing: runs an already-built image and checks that
 #  - the front door refuses requests without the right login,
 #  - the web desktop answers with its login, checked against a hash,
-#  - Claude's endpoint reaches the running Chromium (lists its open tab),
+#  - the agent endpoint reaches the running Chromium (lists its open tab),
 #  - the hand_to_person tool needs the MCP login, brings a tab forward,
 #    and returns the box's link,
 #  - the switch page needs the desktop login, refuses forms from other
-#    sites, and turns Claude's access off (debugging port closed, Playwright
+#    sites, and turns agent access off (debugging port closed, Playwright
 #    MCP stopped, Chromium back up) and on again,
 #  - a restart on the same volume keeps the profile and the boot log,
 #  - no password is written to the volume.
@@ -62,10 +62,10 @@ pass "web desktop answers with its login"
 [ "$(code "${URL}/")" = 401 ] || fail "desktop reachable without a login"
 [ "$(code -u "mcp:${TOKEN}" "${URL}/")" = 401 ] || fail "desktop accepts the MCP login"
 pass "desktop refuses no login and the MCP login"
-[ "$(code "${URL}/mcp")" = 401 ] || fail "Claude's endpoint reachable without a login"
-[ "$(code -u "mcp:wrong" "${URL}/mcp")" = 401 ] || fail "Claude's endpoint accepts a wrong password"
-[ "$(code -u "box:${PASS}" "${URL}/mcp")" = 401 ] || fail "Claude's endpoint accepts the desktop login"
-pass "Claude's endpoint refuses no login, a wrong one, and the desktop's"
+[ "$(code "${URL}/mcp")" = 401 ] || fail "agent endpoint reachable without a login"
+[ "$(code -u "mcp:wrong" "${URL}/mcp")" = 401 ] || fail "agent endpoint accepts a wrong password"
+[ "$(code -u "box:${PASS}" "${URL}/mcp")" = 401 ] || fail "agent endpoint accepts the desktop login"
+pass "agent endpoint refuses no login, a wrong one, and the desktop's"
 
 for _ in $(seq 1 30); do
   OUT="$(mcp_tabs || true)"
@@ -73,7 +73,7 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 grep -q '(current)' <<<"${OUT}" || fail "Playwright MCP could not list Chromium's tabs: ${OUT}"
-pass "Claude's endpoint sees Chromium's open tab"
+pass "agent endpoint sees Chromium's open tab"
 
 # hand_to_person: the MCP login only; brings the named tab forward.
 [ "$(code -X POST "${URL}/box/mcp")" = 401 ] || fail "hand_to_person reachable without a login"
@@ -89,7 +89,7 @@ pass "hand_to_person needs the MCP login, brings the tab forward, and gives the 
 # The switch page: desktop login only, same-site forms only.
 [ "$(code "${URL}/box/agent")" = 401 ] || fail "switch page reachable without a login"
 [ "$(code -u "mcp:${TOKEN}" "${URL}/box/agent")" = 401 ] || fail "switch page accepts the MCP login"
-curl -s -u "box:${PASS}" "${URL}/box/agent" | grep -q "Claude's access is on" || fail "switch page does not show access on"
+curl -s -u "box:${PASS}" "${URL}/box/agent" | grep -q "Agent access is on" || fail "switch page does not show access on"
 [ "$(code -u "box:${PASS}" -X POST -H 'Origin: https://elsewhere.example' -d access=off "${URL}/box/agent")" = 403 ] \
   || fail "switch page accepts a form from another site"
 pass "switch page needs the desktop login and refuses forms from other sites"
@@ -104,7 +104,7 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 [ "${OFF}" = 1 ] || fail "turning access off did not close the port, stop Playwright MCP, and bring Chromium back"
-curl -s -u "box:${PASS}" "${URL}/box/agent" | grep -q "Claude's access is off" || fail "switch page does not show access off"
+curl -s -u "box:${PASS}" "${URL}/box/agent" | grep -q "Agent access is off" || fail "switch page does not show access off"
 pass "access off: debugging port closed, Playwright MCP stopped, Chromium running"
 
 docker exec -u abc "${NAME}" box-agent on >/dev/null
@@ -113,8 +113,8 @@ for _ in $(seq 1 30); do
   grep -q '(current)' <<<"${OUT}" && break
   sleep 2
 done
-grep -q '(current)' <<<"${OUT}" || fail "Claude's access did not come back on: ${OUT}"
-pass "access on again: Claude's endpoint sees Chromium's tabs"
+grep -q '(current)' <<<"${OUT}" || fail "agent access did not come back on: ${OUT}"
+pass "access on again: agent endpoint sees Chromium's tabs"
 
 docker restart "${NAME}" >/dev/null
 for _ in $(seq 1 90); do [ "$(code -u "box:${PASS}" "${URL}/")" = 200 ] && break; sleep 2; done

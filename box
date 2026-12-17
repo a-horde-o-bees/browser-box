@@ -5,7 +5,7 @@
 #                                 build, logins, Cloudflare Tunnel, start
 #   ./box up | down               start | stop (the browser profile is kept)
 #   ./box status                  containers, local and public checks, last boot
-#   ./box agent on|off            Claude access (off while signing in to Google)
+#   ./box agent on|off            agent access (off while signing in to Google)
 #   ./box new-secrets [desktop|mcp]
 #                                 replace a lost or leaked desktop or MCP
 #                                 login (both if neither is named)
@@ -267,7 +267,7 @@ new_secret() {
     NEW_LOGINS+=("Desktop login, for you in a browser|$(env_get BOX_GUI_USER)|${value}")
   else
     env_set BOX_MCP_HASH "$(hash_secret "${value}")"
-    NEW_LOGINS+=("MCP login, for Claude as the environment's network secret|mcp|${value}")
+    NEW_LOGINS+=("MCP login, for the agent that uses the box|mcp|${value}")
   fi
 }
 
@@ -440,11 +440,12 @@ summary() {
   info "On this computer:        http://localhost:${port}"
   if [ "${host}" != none ]; then info "Anywhere:                ${base}"; fi
   info "Desktop username:        $(env_get BOX_GUI_USER)"
-  info "Claude's access switch:  ${base}/box/agent"
-  printf '\n    To connect an agent, such as Claude: give it agent-handoff.md from this\n'
-  printf '    folder (paste it into the session, or attach it). It explains the box,\n'
-  printf '    its two MCP servers, the rules, and how to get the MCP login (username\n'
-  printf '    mcp) without it ever appearing in a chat. ./box handoff writes it again.\n'
+  info "Agent access switch:     ${base}/box/agent"
+  printf '\n    To connect an agent (Claude Code or another): give it agent-handoff.md\n'
+  printf '    from this folder, by pasting it into a session or attaching it. It\n'
+  printf '    explains the box, its two MCP servers, the rules, and how to get the\n'
+  printf '    MCP login (username mcp) without it appearing in a chat.\n'
+  printf '    ./box handoff writes it again.\n'
   if grep -qi microsoft /proc/version 2>/dev/null; then
     printf '    To open the folder in Windows, run: explorer.exe .\n'
   fi
@@ -563,7 +564,7 @@ cmd_new_secrets() {
   wait_for_local || die "The box did not come back up. See ./box logs"
   info "The old login no longer works. The browser and its sign-ins are unchanged."
   if [ "${which}" != desktop ]; then
-    info "Update the box's network secret in the Claude environment with the new MCP login."
+    info "Give the agent the new MCP login where it keeps it (for Claude Code on the web, the environment's network secret)."
   fi
 }
 
@@ -573,7 +574,7 @@ cmd_new_tunnel() {
   say "Replacing the tunnel for $(env_get BOX_HOSTNAME)"
   create_tunnel replace
   compose up -d
-  info "Same address, new tunnel. The browser and Claude's settings are unchanged."
+  info "Same address, new tunnel. The browser and the agent's settings are unchanged."
 }
 
 release_get() {
@@ -595,7 +596,7 @@ cmd_status() {
   if [ -f "${DIR}/box-release" ]; then
     printf 'Recipe:            %s, packaged %s\n' "$(release_get commit | cut -c1-7)" "$(release_get packaged)"
   fi
-  printf 'Claude access:     %s\n' "$(compose exec -T browser box-agent status 2>/dev/null || echo "(not running)")"
+  printf 'Agent access:      %s\n' "$(compose exec -T browser box-agent status 2>/dev/null || echo "(not running)")"
   printf '\nLast boot:\n'
   compose exec -T browser tail -1 /config/box/boot-log.txt 2>/dev/null || echo "(not running)"
 }
