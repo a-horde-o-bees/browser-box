@@ -1,8 +1,9 @@
-# Packages the browser box as browser-box.tar.gz, unpacks it outside the
-# checkout, and tests that copy: lint, a throwaway build with no accounts
-# checked for the logins, agent access to Chromium, restart persistence,
-# and no password on the volume; then ./box run the way a person would,
-# local-only.
+# Runs test.sh, which packages the browser box as browser-box.tar.gz,
+# unpacks it outside the checkout, and tests that copy: lint, a throwaway
+# build with no accounts checked for the logins, agent access to Chromium,
+# restart persistence, and no password on the volume; then ./box run the
+# way a person would, local-only. Run ./test.sh before pushing to get the
+# same result locally.
 #
 # On main, the tested package becomes the latest release:
 #   https://github.com/<owner>/<repo>/releases/latest/download/browser-box.tar.gz
@@ -24,44 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Package
-        run: |
-          mkdir -p dist stage/browser-box
-          git archive --format=tar --prefix=browser-box/ -o dist/browser-box.tar HEAD
-          printf 'repo=%s\ncommit=%s\npackaged=%s\n' \
-            "${GITHUB_REPOSITORY}" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            > stage/browser-box/box-release
-          tar -rf dist/browser-box.tar -C stage browser-box/box-release
-          gzip -9n dist/browser-box.tar
-          tar -tzvf dist/browser-box.tar.gz
-
-      - name: Unpack it outside the checkout
-        run: mkdir -p "${RUNNER_TEMP}/unpacked" && tar -xzf dist/browser-box.tar.gz -C "${RUNNER_TEMP}/unpacked"
-
-      - name: Lint the scripts
-        run: cd "${RUNNER_TEMP}/unpacked/browser-box" && bash -n box && bash -n smoke-test.sh && shellcheck box smoke-test.sh
-
-      - name: Build a test copy
-        run: cd "${RUNNER_TEMP}/unpacked/browser-box" && docker build --pull -t browser-box:test .
-
-      - name: Smoke test it (no accounts, discarded afterwards)
-        run: cd "${RUNNER_TEMP}/unpacked/browser-box" && ./smoke-test.sh browser-box:test
-
-      - name: Run ./box the way a person would (local-only, discarded afterwards)
-        run: |
-          cd "${RUNNER_TEMP}/unpacked/browser-box"
-          ./box setup --local-only
-          grep -q '^BOX_GUI_HASH=.' .env && grep -q '^BOX_MCP_HASH=.' .env
-          grep -q 'http://localhost:8080/mcp' agent-handoff.md && ! grep -q '@[A-Z]' agent-handoff.md
-          ./box status
-          ./box agent off
-          ./box status | grep -q 'Agent access: *off'
-          ./box agent on
-          ./box status | grep -q 'Agent access: *on'
-          ./box new-secrets mcp
-          ./box update "${GITHUB_WORKSPACE}/dist/browser-box.tar.gz"
-          ./box down
-          docker volume rm browser-box-profile browser-box-tunnel
+      - name: Package, lint, build, smoke test, and run ./box (test.sh, the same as a local run)
+        run: ./test.sh
 
       - uses: actions/upload-artifact@v4
         with:
