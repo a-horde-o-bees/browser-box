@@ -1,19 +1,29 @@
 #!/usr/bin/with-contenv bash
 # Playwright MCP over HTTP on 127.0.0.1:8931, attached to the running
 # Chromium through its local debugging port. Caddy is the only way in.
+# Runs only while Claude's access is on (see box-agent), and stops within
+# a few seconds of it being turned off.
 
-if [ "${BOX_AGENT_ACCESS:-on}" != "on" ]; then
-  echo "[box] BOX_AGENT_ACCESS is off; Playwright MCP not started." >&2
-  exec sleep infinity
-fi
+STATE=/config/box/agent-access
+access_on() { [ "$(cat "${STATE}" 2>/dev/null || echo on)" != "off" ]; }
 
 mkdir -p /config/box/mcp-output
 chown abc:abc /config/box/mcp-output
-
 export HOME=/config
-exec s6-setuidgid abc playwright-mcp \
-  --host 127.0.0.1 \
-  --port 8931 \
-  --cdp-endpoint http://127.0.0.1:9222 \
-  --shared-browser-context \
-  --output-dir /config/box/mcp-output
+
+while true; do
+  if access_on; then
+    s6-setuidgid abc playwright-mcp \
+      --host 127.0.0.1 \
+      --port 8931 \
+      --cdp-endpoint http://127.0.0.1:9222 \
+      --shared-browser-context \
+      --output-dir /config/box/mcp-output &
+    pid=$!
+    while access_on && kill -0 "${pid}" 2>/dev/null; do sleep 2; done
+    kill "${pid}" 2>/dev/null
+    wait "${pid}" 2>/dev/null
+    access_on || echo "[box] Claude's access is off; Playwright MCP stopped." >&2
+  fi
+  sleep 2
+done

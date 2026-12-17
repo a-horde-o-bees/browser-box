@@ -107,7 +107,8 @@ setup_env() {
     chmod 600 "${ENV_FILE}"
     info "Created .env from .env.example."
     if interactive; then
-      printf '\n    Name for this box: lowercase letters, digits, dashes [%s]: ' "$(name)"
+      printf '\n    Name for this box, such as nkcc or family: lowercase letters, digits,\n'
+      printf '    and dashes. It names the box'"'"'s containers, volumes, and tunnel [%s]: ' "$(name)"
       read -r answer
       if [ -n "${answer}" ]; then env_set BOX_NAME "${answer}"; fi
     fi
@@ -124,14 +125,79 @@ setup_env() {
     env_set BOX_HOSTNAME none
   elif [ -z "$(env_get BOX_HOSTNAME)" ]; then
     interactive || die "Set BOX_HOSTNAME in .env, or run ./box setup --local-only"
-    printf '\n    Public address for this box, on a domain in your Cloudflare account\n'
-    printf '    (for example my-browser.example.com), or "none" for local-only: '
-    read -r answer
-    [ -n "${answer}" ] || die "No address given."
-    env_set BOX_HOSTNAME "${answer}"
+    choose_address
   fi
   info "Box: $(name)   Address: $(env_get BOX_HOSTNAME)"
 }
+
+# --- the box's address ------------------------------------------------------
+
+# Lowercase, without https:// or anything after the name.
+clean_host() {
+  local h
+  h="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  h="${h#https://}"; h="${h#http://}"; h="${h%%/*}"
+  printf '%s' "${h%.}"
+}
+
+valid_host() {
+  [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$ ]]
+}
+
+# Whether the name already has a DNS record, asked of Cloudflare's public
+# resolver. Unsure (no answer) counts as free: Cloudflare refuses to add a
+# second record anyway, as create_tunnel relies on.
+dns_in_use() {
+  local type out
+  for type in A AAAA CNAME; do
+    out="$(curl -fsS --max-time 8 -H 'accept: application/dns-json' \
+      "https://cloudflare-dns.com/dns-query?name=$1&type=${type}" 2>/dev/null || true)"
+    case "${out}" in *'"Answer"'*) return 0 ;; esac
+  done
+  return 1
+}
+
+# Asks for the Cloudflare domain, shows the address it makes, and checks
+# that nothing else already uses it.
+choose_address() {
+  local domain host answer
+  printf '\n    The box gets its own address on a domain in your Cloudflare account:\n'
+  printf '        https://browserbox-%s.<your domain>\n' "$(name)"
+  printf '    Only that one new name is added to the domain; nothing on it changes.\n'
+  while true; do
+    printf '\n    Your Cloudflare domain (for example example.com),\n'
+    printf '    or "none" to use the box only on this computer: '
+    read -r answer
+    domain="$(clean_host "${answer}")"
+    if [ "${domain}" = none ]; then env_set BOX_HOSTNAME none; return 0; fi
+    if ! valid_host "${domain}"; then info "\"${answer}\" is not a domain name."; continue; fi
+
+    host="browserbox-$(name).${domain}"
+    printf '\n    Your box'"'"'s address:  https://%s\n' "${host}"
+    printf '    Press Enter to use it, or type a different address: '
+    read -r answer
+    if [ -n "${answer}" ]; then host="$(clean_host "${answer}")"; fi
+
+    if ! valid_host "${host}"; then info "\"${host}\" is not a valid address."; continue; fi
+    if [ "${host}" = "${domain}" ]; then
+      info "That is the domain itself, which would take over whatever it serves. Choose a name under it."
+      continue
+    fi
+    if [[ "${host}" == *".${domain}" && "${host%".${domain}"}" == *.* ]]; then
+      info "${host} is more than one level below ${domain}; Cloudflare's free certificate"
+      info "covers only one level, so browsers would refuse it. Use a name like browserbox-$(name).${domain}."
+      continue
+    fi
+    if dns_in_use "${host}"; then
+      info "${host} is already in use: it has a DNS record. Choose another name."
+      continue
+    fi
+    env_set BOX_HOSTNAME "${host}"
+    return 0
+  done
+}
+
+# --- volumes ----------------------------------------------------------------
 
 setup_volumes() {
   local vol
@@ -228,8 +294,12 @@ tunnel_id_in_volume() {
     "sed -n 's/.*\"TunnelID\":\"\\([^\"]*\\)\".*/\\1/p' /v/credentials.json 2>/dev/null || true"
 }
 
+# $1 = replace: the address already points at this box's earlier tunnel
+# (./box new-tunnel), so its record is overwritten. Otherwise an address that
+# already has a record is refused, never overwritten.
 create_tunnel() {
-  local host vol out id old
+  local host vol out id old replacing=0
+  if [ "${1:-}" = replace ]; then replacing=1; fi
   host="$(env_get BOX_HOSTNAME)"
   vol="$(name)-tunnel"
   interactive || die "Creating a tunnel needs a Cloudflare sign-in; run this in a terminal."
@@ -245,6 +315,7 @@ create_tunnel() {
   for old in $(cloudflared_out tunnel list -n "$(name)" -o json | grep -Eo '"id": *"[0-9a-f-]{36}"' | grep -Eo '[0-9a-f-]{36}' || true); do
     info "Deleting the earlier tunnel ${old}."
     cloudflared_out tunnel delete -f "${old}" >/dev/null
+    replacing=1
   done
 
   if ! out="$(cloudflared_out tunnel create --credentials-file /home/nonroot/credentials.json "$(name)" 2>&1)"; then
@@ -254,7 +325,14 @@ create_tunnel() {
   id="$(printf '%s' "${out}" | grep -Eo '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1 || true)"
   [ -n "${id}" ] || die "Could not read the new tunnel's id from: ${out}"
 
-  cloudflared_out tunnel route dns --overwrite-dns "${id}" "${host}"
+  if [ "${replacing}" = 1 ]; then
+    cloudflared_out tunnel route dns --overwrite-dns "${id}" "${host}"
+  elif ! out="$(cloudflared_out tunnel route dns "${id}" "${host}" 2>&1)"; then
+    cloudflared_out tunnel delete -f "${id}" >/dev/null 2>&1 || true
+    vol_sh "${vol}" "rm -f /v/.cloudflared/cert.pem /v/credentials.json"
+    env_set BOX_HOSTNAME ""
+    die "Could not point ${host} at the box; it most likely has a DNS record already, which was left alone. Run ./box setup again to choose another address. Cloudflare said: ${out}"
+  fi
   vol_sh "${vol}" "rm -f /v/.cloudflared/cert.pem"
   env_set BOX_TUNNEL_ID "${id}"
   env_set COMPOSE_PROFILES tunnel
@@ -291,17 +369,21 @@ start_box() {
 }
 
 summary() {
-  local port host
+  local port host base
   port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
   host="$(env_get BOX_HOSTNAME)"
+  base="http://localhost:${port}"
+  if [ "${host}" != none ]; then base="https://${host}"; fi
   say "Done"
-  info "On this computer:  http://localhost:${port}"
-  if [ "${host}" != none ]; then info "Anywhere:          https://${host}"; fi
-  info "Desktop username:  $(env_get BOX_GUI_USER)"
+  info "On this computer:        http://localhost:${port}"
+  if [ "${host}" != none ]; then info "Anywhere:                ${base}"; fi
+  info "Desktop username:        $(env_get BOX_GUI_USER)"
+  info "Claude's access switch:  ${base}/box/agent"
   if [ "${host}" != none ]; then
     printf '\n    To connect Claude: in a Claude session for the repository this box\n'
     printf '    serves, say "the browser box is up at %s". Claude will ask you to\n' "${host}"
     printf '    save its login (username claude) in a secure form, never in the chat.\n'
+    printf '    Claude'"'"'s two servers: %s/mcp and %s/box/mcp\n' "${base}" "${base}"
   fi
 }
 
@@ -339,7 +421,7 @@ cmd_new_tunnel() {
   need_env; need_docker; need_image
   [ "$(env_get BOX_HOSTNAME)" != none ] || die "This box is local-only. Set BOX_HOSTNAME in .env first."
   say "Replacing the tunnel for $(env_get BOX_HOSTNAME)"
-  create_tunnel
+  create_tunnel replace
   compose up -d
   info "Same address, new tunnel. The browser and Claude's settings are unchanged."
 }
@@ -363,20 +445,23 @@ cmd_status() {
   if [ -f "${DIR}/box-release" ]; then
     printf 'Recipe:            %s, packaged %s\n' "$(release_get commit | cut -c1-7)" "$(release_get packaged)"
   fi
+  printf 'Claude access:     %s\n' "$(compose exec -T browser box-agent status 2>/dev/null || echo "(not running)")"
   printf '\nLast boot:\n'
   compose exec -T browser tail -1 /config/box/boot-log.txt 2>/dev/null || echo "(not running)"
 }
 
 cmd_agent() {
-  need_env
+  need_env; need_docker
   case "${1:-}" in
     on|off) ;;
     *) die "Usage: ./box agent on|off" ;;
   esac
-  env_set BOX_AGENT_ACCESS "$1"
-  compose up -d
-  wait_for_local || die "The box did not come back up. See ./box logs"
-  info "Claude access is $1."
+  # The switch lives in the profile volume, so the box must be running.
+  if [ -z "$(compose ps -q browser 2>/dev/null)" ]; then
+    compose up -d
+    wait_for_local || die "The box did not come up. See ./box logs"
+  fi
+  compose exec -T -u abc browser box-agent "$1"
 }
 
 install_package() {

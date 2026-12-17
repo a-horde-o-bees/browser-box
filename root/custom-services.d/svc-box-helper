@@ -1,0 +1,9 @@
+#!/usr/bin/with-contenv bash
+# The box's own small web service (see /usr/local/lib/box/helper.js): the
+# page that switches Claude's access and the hand_to_person tool. It listens
+# only on a private socket that Caddy reaches and the browser cannot.
+
+mkdir -p /run/box
+chown abc:abc /run/box
+chmod 750 /run/box
+exec s6-setuidgid abc node /usr/local/lib/box/helper.js /run/box/helper.sock

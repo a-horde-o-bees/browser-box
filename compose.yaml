@@ -18,7 +18,9 @@ services:
       # One-way hashes; the front door refuses to start without them.
       BOX_GUI_HASH: ${BOX_GUI_HASH:-}
       BOX_AGENT_HASH: ${BOX_AGENT_HASH:-}
-      BOX_AGENT_ACCESS: ${BOX_AGENT_ACCESS:-on}
+      # For the links the box hands to people.
+      BOX_HOSTNAME: ${BOX_HOSTNAME:-none}
+      BOX_LOCAL_PORT: ${BOX_LOCAL_PORT:-8080}
     volumes:
       - profile:/config
     ports:
