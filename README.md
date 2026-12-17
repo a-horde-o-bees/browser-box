@@ -84,7 +84,7 @@ Do these in order. Where a step differs by system, do only the part for yours.
    Your box's address:       https://browserbox-nkcc.example.com
    ```
 
-   - **The name** tells boxes apart: it names this box's containers, volumes, and tunnel, and goes into its address. Use lowercase letters, digits, and dashes.
+   - **The name** tells boxes apart: it names this box's containers, volumes, and tunnel, and goes into its address. Use lowercase letters, digits, and dashes. Setup asks it again on every run until the box exists, so a setup that stopped partway can still change it; after that it stays.
    - **The domain** is one already in your Cloudflare account. Press Enter to take the address shown, or type another one level below the domain; Cloudflare's free certificate does not cover deeper names such as `nkcc.browserbox.example.com`. Setup refuses an address that already has a DNS record, so it never takes over a site or app. Type `none` for a box used only on this computer.
 
    Then it:
