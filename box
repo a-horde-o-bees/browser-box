@@ -10,6 +10,7 @@
 #                                 replace a lost or leaked desktop or MCP
 #                                 login (both if neither is named)
 #   ./box new-tunnel              replace the tunnel, same address
+#   ./box handoff                 write agent-handoff.md, for an agent to use the box
 #   ./box update [FILE]           get the latest recipe (git pull, a download,
 #                                 or a browser-box.tar.gz you give it), rebuild
 #   ./box logs                    follow the box's logs
@@ -440,12 +441,96 @@ summary() {
   if [ "${host}" != none ]; then info "Anywhere:                ${base}"; fi
   info "Desktop username:        $(env_get BOX_GUI_USER)"
   info "Claude's access switch:  ${base}/box/agent"
-  if [ "${host}" != none ]; then
-    printf '\n    To connect Claude: in a Claude session for the repository this box\n'
-    printf '    serves, say "the browser box is up at %s". Claude will ask you to\n' "${host}"
-    printf '    save the MCP login (username mcp) in a secure form, never in the chat.\n'
-    printf '    Claude'"'"'s two servers: %s/mcp and %s/box/mcp\n' "${base}" "${base}"
+  printf '\n    To connect an agent, such as Claude: give it agent-handoff.md from this\n'
+  printf '    folder (paste it into the session, or attach it). It explains the box,\n'
+  printf '    its two MCP servers, the rules, and how to get the MCP login (username\n'
+  printf '    mcp) without it ever appearing in a chat. ./box handoff writes it again.\n'
+  if grep -qi microsoft /proc/version 2>/dev/null; then
+    printf '    To open the folder in Windows, run: explorer.exe .\n'
   fi
+}# Writes agent-handoff.md: everything an agent that has never heard of a
+# browser box needs to connect to this one and use it well. It holds no
+# password, so it can be pasted into a session or saved in a repository.
+write_handoff() {
+  local port host base reach login
+  port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
+  host="$(env_get BOX_HOSTNAME)"
+  if [ "${host}" = none ] || [ -z "${host}" ]; then
+    base="http://localhost:${port}"
+    reach="It is set up for this computer only, so only an agent running on the box's own computer can reach it."
+    login="- **An agent on the box's computer:** the MCP client sends the header \`Authorization: Basic <base64 of mcp:PASSWORD>\`. Keep that value in an environment variable such as \`BROWSER_BOX_AUTH\`, set outside the repository, and have the MCP configuration refer to it."
+  else
+    base="https://${host}"
+    reach="It is reached through a Cloudflare Tunnel at ${base}, from anywhere, while that computer is on."
+    login="- **Claude Code on the web (claude.ai/code):** ask the owner to save the password as the environment's network secret for host \`${host}\`, with Basic authentication and username \`mcp\` (the \`request_credential\` tool shows them a secure form for it). The environment's proxy then adds the login to every request to that host, so the MCP configuration needs no header.
+- **Any other agent or MCP client:** it sends the header \`Authorization: Basic <base64 of mcp:PASSWORD>\`. Keep that value in an environment variable such as \`BROWSER_BOX_AUTH\`, set outside the repository, and have the MCP configuration refer to it."
+  fi
+  sed -e "s|@NAME@|$(name)|g" -e "s|@BASE@|${base}|g" > "${DIR}/agent-handoff.md" <<'EOF'
+# Browser box "@NAME@": what it is and how to use it
+
+The owner of this browser box is handing it to you, an AI agent. This file explains what it is, how to connect, and the rules for using it. It holds no password.
+
+## What a browser box is
+
+A Chromium browser that runs in Docker on its owner's computer at home and stays signed in to their real accounts, such as Google. People use the same browser through a web desktop at the box's address; agents drive it through two MCP servers. Websites see an ordinary browser on the owner's home internet connection, so sign-ins last and "new device" checks stay rare.
+
+@REACH@ When the computer is off or asleep, connections fail; nothing else is wrong.
+
+## Connecting
+
+| What | Where |
+|---|---|
+| Browser tools (Playwright MCP): open pages, click, type, read, screenshots | `@BASE@/mcp` |
+| `hand_to_person` tool, and the box's rules as server instructions | `@BASE@/box/mcp` |
+| Boot log: one line per start, with the outgoing address and browser version | `@BASE@/box/boot-log` |
+
+Both MCP servers use streamable HTTP (MCP type `http`). All three paths take the box's **MCP login**: HTTP Basic, username `mcp`. The owner keeps the password in their password manager.
+
+Never ask for the password in a chat, and never write it into a file in a repository.
+
+@LOGIN@
+
+For Claude Code, the repository's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "browser-box": { "type": "http", "url": "@BASE@/mcp" },
+    "browser-box-person": { "type": "http", "url": "@BASE@/box/mcp" }
+  }
+}
+```
+
+- With the login in an environment variable instead of a network secret, add `"headers": { "Authorization": "Basic ${BROWSER_BOX_AUTH}" }` to each server.
+- If the repository is public, keep the address out of it as well: write the URLs as `${BROWSER_BOX_URL}/mcp` and `${BROWSER_BOX_URL}/box/mcp`, and set `BROWSER_BOX_URL=@BASE@` in the environment's variables.
+- Other agents: the same two URLs, and the same header where needed, in that agent's MCP settings.
+
+To check the login, request `@BASE@/box/boot-log`: 200 with the login, 401 without it. A connection error, or a Cloudflare error page such as 530, means the box's computer is off or asleep.
+
+## Rules
+
+The box also sends these as the instructions of its `browser-box-person` server.
+
+- Act only in tabs you opened, unless asked to use an existing one; reading open tabs is fine.
+- Never sign out, change passwords or security settings, or read passwords out of a password manager.
+- Fill in forms, but stop before submitting a payment, signature, or attestation: a person does that step.
+- When a site shows a CAPTCHA, a sign-in, a "verify it's you" check, or anything else only the account owner should do, do not try to get past it. Call `hand_to_person`, give the person the link it returns, and wait until they say they are done.
+- Never ask anyone for a password in the chat.
+
+## When the owner turns access off
+
+The owner can switch agent access off at `@BASE@/box/agent`, usually while signing in to Google, which refuses browsers open to automation. While it is off, `/mcp` answers 502 and `hand_to_person` cannot reach the browser. Do not work around it: tell the owner, and wait for them to switch it back on.
+
+## Keeping this
+
+Save what future sessions need: a short note in the repository's CLAUDE.md or AGENTS.md (what the box is, the two servers, where the login lives, the rules), or this whole file, for example as `docs/browser-box.md`. Leave the address out if the repository is public.
+EOF
+  # The two multi-line values go in with awk, which keeps their text as is.
+  awk -v reach="${reach}" -v login="${login}" '
+    { gsub(/@REACH@/, reach) }
+    $0 == "@LOGIN@" { print login; next }
+    { print }' "${DIR}/agent-handoff.md" > "${DIR}/agent-handoff.md.tmp"
+  mv "${DIR}/agent-handoff.md.tmp" "${DIR}/agent-handoff.md"
 }
 
 cmd_setup() {
@@ -459,6 +544,7 @@ cmd_setup() {
   setup_secrets
   setup_tunnel
   start_box
+  write_handoff
   summary
 }
 
@@ -572,5 +658,6 @@ case "${1:-}" in
   new-tunnel)  cmd_new_tunnel ;;
   update)      shift; cmd_update "$@" ;;
   logs)        need_env; compose logs -f --tail 100 ;;
-  *)           sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  handoff)     need_env; write_handoff; info "Wrote ${DIR}/agent-handoff.md" ;;
+  *)           sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac; exit $?  # on this line: update may replace this file while it runs

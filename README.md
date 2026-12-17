@@ -114,18 +114,11 @@ Do these in order. Where a step differs by system, do only the part for yours.
    3. **Turn Claude's access back on**, with the same switch or `./box agent on`.
 
    If you installed a password manager, note whether it needs unlocking after the next restart, and set its auto-lock to suit.
-8. **Connect Claude to the box.** In a Claude session for the repository this box serves, say "the browser box is up at" and the address. Claude asks you to save the MCP login (username `mcp`) in a secure form as the network secret for that address, never in the chat, and adds the box to that repository's `.mcp.json`, as two servers: one that drives the browser and one that hands a page to a person.
+8. **Connect an agent to the box, so it can use the browser.** Setup writes `agent-handoff.md` in the box's folder (`./box handoff` writes it again). It holds no password: it tells an agent that has never heard of a browser box what the box is, its two MCP servers, how to get the MCP login without it appearing in a chat, the rules, and how to save a note about the box in the repository. Give it to the agent in a session for the repository this box serves, by pasting it in or attaching it. On Windows, `explorer.exe .` in the folder opens it in Windows.
 
-   ```json
-   {
-     "mcpServers": {
-       "browser-box": { "type": "http", "url": "https://browserbox-work.example.com/mcp" },
-       "browser-box-person": { "type": "http", "url": "https://browserbox-work.example.com/box/mcp" }
-     }
-   }
-   ```
+   For Claude Code on the web, Claude asks you to save the MCP login (username `mcp`) in a secure form as the environment's network secret for the box's address, and adds the box to the repository's `.mcp.json` as two servers: `browser-box` (`/mcp`, which drives the browser) and `browser-box-person` (`/box/mcp`, which hands a page to a person). Other agents and MCP clients use the same two servers, sending the MCP login as an `Authorization` header from an environment variable; the file says how.
 
-   Then check, from a session in that repository, that Claude can list tabs, open pages, and use each account without Google asking to verify. If that repository is public, its `.mcp.json` publishes the address; step 5 keeps the box private all the same.
+   Then check, from a session in that repository, that the agent can list tabs, open pages, and use each account without Google asking to verify. If that repository is public, the file explains how to keep the address out of it.
 
 ## When a page needs a person
 
@@ -143,6 +136,7 @@ If Google signs the box out, turn Claude's access off at `https://<address>/box/
 | `./box agent off`, `./box agent on` | Turn Claude's access off (needed while signing in to Google) and on; the same as the switch at `/box/agent` |
 | `./box new-secrets [desktop\|mcp]` | Replace a lost or leaked login, and show the new one |
 | `./box new-tunnel` | Replace the tunnel, same address |
+| `./box handoff` | Write `agent-handoff.md` again, for an agent to connect to and use the box |
 | `./box update [FILE]` | Newest recipe (or a downloaded `browser-box.tar.gz`), rebuild, restart |
 | `./box logs` | Follow the logs |
 
