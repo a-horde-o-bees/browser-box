@@ -110,7 +110,7 @@ Do these in order. Where a step differs by system, do only the part for yours.
       ```
 
       The browser restarts and reopens its tabs.
-   2. **Sign in, in the web desktop.** Install your password manager's extension from the Chrome Web Store if you want it there, set Chromium to *Continue where you left off*, and sign in to the accounts. Chromium is not Google Chrome: websites, Google accounts, and Chrome Web Store extensions work, but *Sign in to Chrome* sync does not, so nothing arrives from your other Chrome profiles.
+   2. **Sign in, in the web desktop.** Install your password manager's extension from the Chrome Web Store if you want it there, set Chromium to *Continue where you left off*, and sign in to the accounts. Sign in to Google on the website, such as `gmail.com`, and add more Google accounts with your picture, then *Add another account*; "Sign in with Google" on other sites then offers each of them. Keep everything in this one profile: the agent sees only this profile. Chromium is not Google Chrome, so signing in to the browser itself, for sync, does not work: the box turns off that option and *Add profile*, and its menu shows it as managed. Websites, Google accounts, and Chrome Web Store extensions work; nothing arrives from your other Chrome profiles.
    3. **Turn agent access back on**, with the same switch or `./box agent on`.
 
    If you installed a password manager, note whether it needs unlocking after the next restart, and set its auto-lock to suit.
@@ -176,6 +176,7 @@ Start with `./box status`, then `./box logs`.
 | The address shows Cloudflare error 1033, or does not answer while `localhost` does | The tunnel is not connected. Check `./box status`; if the tunnel container is running and it still fails, `./box new-tunnel`. |
 | Setup stopped partway, or the Cloudflare sign-in timed out | Run `./box setup` again; it keeps what is done. |
 | The agent's browser tools fail to connect | The computer is asleep or off, Docker is not running, or agent access is off (`/box/agent` or `./box agent on`). |
+| A blank window with only a back arrow, after *Add profile* or signing in to Chromium itself | Chromium cannot sign in to the browser; the Google sign-in itself is fine. Restart Chromium by turning agent access off (and on again later), then sign in on the website instead (Install, step 7). `./box update` brings the version that turns that option off. |
 | Google asks to verify, or refuses a sign-in | Sign in with agent access off, from the computer's usual network. |
 
 ## Removing a box
@@ -230,6 +231,7 @@ The box gives these to the agent itself, as the instructions of its `browser-box
 | `compose.yaml` | The box and its tunnel; both volumes; local port bound to this computer only |
 | `.env.example` | Template for `.env`, which `./box setup` fills in and git ignores |
 | `root/usr/bin/wrapped-chromium` | Starts Chromium with the persistent profile; debugging port on 127.0.0.1 only while agent access is on; starts it again when the access switches |
+| `root/etc/chromium/policies/managed/browser-box.json` | Turns off Chromium's own sign-in (sync) and *Add profile*, which cannot work here or would hide accounts from the agent |
 | `root/usr/bin/box-agent` | Turns agent access on or off (kept in the profile volume) and restarts Chromium to match |
 | `root/usr/local/lib/box/helper.js` | The switch page at `/box/agent` and the `hand_to_person` tool at `/box/mcp` |
 | `root/etc/caddy/Caddyfile` | Front door: `/mcp`, `/box/mcp`, and `/box/boot-log` need the MCP login, everything else the desktop login, each checked against its hash |

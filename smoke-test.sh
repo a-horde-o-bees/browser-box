@@ -8,6 +8,7 @@
 #  - the switch page needs the desktop login, refuses forms from other
 #    sites, and turns agent access off (debugging port closed, Playwright
 #    MCP stopped, Chromium back up) and on again,
+#  - Chromium's own sign-in and new profiles are turned off by policy,
 #  - a restart on the same volume keeps the profile and the boot log,
 #  - no password is written to the volume.
 # Usage: smoke-test.sh <image>
@@ -59,6 +60,17 @@ mcp_tabs() {
 
 start
 pass "web desktop answers with its login"
+
+# Chromium's own sign-in (sync) cannot work in Chromium and leaves a blank
+# window, and other profiles would be invisible to the agent: the image
+# turns both off with a policy file where this Chromium reads them.
+docker exec "${NAME}" node -e '
+  const p = JSON.parse(require("fs").readFileSync("/etc/chromium/policies/managed/browser-box.json", "utf8"));
+  if (p.BrowserSignin !== 0 || p.BrowserAddPersonEnabled !== false) process.exit(1);' \
+  || fail "browser policy missing or wrong"
+docker exec "${NAME}" grep -qa /etc/chromium/policies /usr/lib/chromium/chromium \
+  || fail "this Chromium does not read /etc/chromium/policies"
+pass "browser policy turns off Chromium sign-in and new profiles"
 [ "$(code "${URL}/")" = 401 ] || fail "desktop reachable without a login"
 [ "$(code -u "mcp:${TOKEN}" "${URL}/")" = 401 ] || fail "desktop accepts the MCP login"
 pass "desktop refuses no login and the MCP login"
