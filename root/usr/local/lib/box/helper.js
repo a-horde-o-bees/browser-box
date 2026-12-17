@@ -3,7 +3,7 @@
 // login first:
 //   /box/agent  people (desktop login): a page that turns Claude's access
 //               on or off, made for a phone
-//   /box/mcp    Claude (Claude's login): an MCP server with one tool,
+//   /box/mcp    Claude (MCP login): an MCP server with one tool,
 //               hand_to_person, and the rules for using the box
 // Usage: node helper.js <socket path>
 'use strict';

@@ -3,7 +3,7 @@
 #  - the front door refuses requests without the right login,
 #  - the web desktop answers with its login, checked against a hash,
 #  - Claude's endpoint reaches the running Chromium (lists its open tab),
-#  - the hand_to_person tool needs Claude's login, brings a tab forward,
+#  - the hand_to_person tool needs the MCP login, brings a tab forward,
 #    and returns the box's link,
 #  - the switch page needs the desktop login, refuses forms from other
 #    sites, and turns Claude's access off (debugging port closed, Playwright
@@ -24,7 +24,7 @@ URL="http://127.0.0.1:${PORT}"
 # The box only ever sees hashes, made the way ./box makes them.
 hash() { printf '%s\n' "$1" | docker run --rm -i --entrypoint caddy "${IMAGE}" hash-password | base64 | tr -d '\n'; }
 GUI_HASH="$(hash "${PASS}")"
-AGENT_HASH="$(hash "${TOKEN}")"
+MCP_HASH="$(hash "${TOKEN}")"
 
 cleanup() { docker rm -f "${NAME}" >/dev/null 2>&1 || true; sudo rm -rf "${DATA}" 2>/dev/null || rm -rf "${DATA}"; }
 trap cleanup EXIT
@@ -36,7 +36,7 @@ code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 start() {
   docker run -d --name "${NAME}" --shm-size=1g -p "${PORT}:8080" \
     -e PUID=1000 -e PGID=1000 -e BOX_GUI_USER=box \
-    -e BOX_GUI_HASH="${GUI_HASH}" -e BOX_AGENT_HASH="${AGENT_HASH}" \
+    -e BOX_GUI_HASH="${GUI_HASH}" -e BOX_MCP_HASH="${MCP_HASH}" \
     -v "${DATA}:/config" "${IMAGE}" >/dev/null
   for _ in $(seq 1 90); do
     [ "$(code -u "box:${PASS}" "${URL}/")" = 200 ] && return 0
@@ -45,7 +45,7 @@ start() {
   fail "web desktop did not come up"
 }
 
-H=(-u "claude:${TOKEN}" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream")
+H=(-u "mcp:${TOKEN}" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream")
 mcp_tabs() {
   local sid
   sid=$(curl -s -D - -o /dev/null "${H[@]}" -X POST "${URL}/mcp" \
@@ -60,10 +60,10 @@ mcp_tabs() {
 start
 pass "web desktop answers with its login"
 [ "$(code "${URL}/")" = 401 ] || fail "desktop reachable without a login"
-[ "$(code -u "claude:${TOKEN}" "${URL}/")" = 401 ] || fail "desktop accepts Claude's login"
-pass "desktop refuses no login and Claude's login"
+[ "$(code -u "mcp:${TOKEN}" "${URL}/")" = 401 ] || fail "desktop accepts the MCP login"
+pass "desktop refuses no login and the MCP login"
 [ "$(code "${URL}/mcp")" = 401 ] || fail "Claude's endpoint reachable without a login"
-[ "$(code -u "claude:wrong" "${URL}/mcp")" = 401 ] || fail "Claude's endpoint accepts a wrong password"
+[ "$(code -u "mcp:wrong" "${URL}/mcp")" = 401 ] || fail "Claude's endpoint accepts a wrong password"
 [ "$(code -u "box:${PASS}" "${URL}/mcp")" = 401 ] || fail "Claude's endpoint accepts the desktop login"
 pass "Claude's endpoint refuses no login, a wrong one, and the desktop's"
 
@@ -75,7 +75,7 @@ done
 grep -q '(current)' <<<"${OUT}" || fail "Playwright MCP could not list Chromium's tabs: ${OUT}"
 pass "Claude's endpoint sees Chromium's open tab"
 
-# hand_to_person: Claude's login only; brings the named tab forward.
+# hand_to_person: the MCP login only; brings the named tab forward.
 [ "$(code -X POST "${URL}/box/mcp")" = 401 ] || fail "hand_to_person reachable without a login"
 [ "$(code -u "box:${PASS}" -X POST "${URL}/box/mcp")" = 401 ] || fail "hand_to_person accepts the desktop login"
 docker exec "${NAME}" curl -fs -X PUT "http://127.0.0.1:9222/json/new?about:blank%23smoke-tab" >/dev/null \
@@ -84,11 +84,11 @@ OUT="$(curl -s "${H[@]}" -X POST "${URL}/box/mcp" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hand_to_person","arguments":{"reason":"smoke test","url":"smoke-tab"}}}')"
 grep -q 'http://localhost:8080/' <<<"${OUT}" || fail "hand_to_person gave no link: ${OUT}"
 grep -q 'is now in front' <<<"${OUT}" || fail "hand_to_person did not bring the tab forward: ${OUT}"
-pass "hand_to_person needs Claude's login, brings the tab forward, and gives the link"
+pass "hand_to_person needs the MCP login, brings the tab forward, and gives the link"
 
 # The switch page: desktop login only, same-site forms only.
 [ "$(code "${URL}/box/agent")" = 401 ] || fail "switch page reachable without a login"
-[ "$(code -u "claude:${TOKEN}" "${URL}/box/agent")" = 401 ] || fail "switch page accepts Claude's login"
+[ "$(code -u "mcp:${TOKEN}" "${URL}/box/agent")" = 401 ] || fail "switch page accepts the MCP login"
 curl -s -u "box:${PASS}" "${URL}/box/agent" | grep -q "Claude's access is on" || fail "switch page does not show access on"
 [ "$(code -u "box:${PASS}" -X POST -H 'Origin: https://elsewhere.example' -d access=off "${URL}/box/agent")" = 403 ] \
   || fail "switch page accepts a form from another site"
@@ -118,7 +118,7 @@ pass "access on again: Claude's endpoint sees Chromium's tabs"
 
 docker restart "${NAME}" >/dev/null
 for _ in $(seq 1 90); do [ "$(code -u "box:${PASS}" "${URL}/")" = 200 ] && break; sleep 2; done
-LOG="$(curl -s -u "claude:${TOKEN}" "${URL}/box/boot-log")"
+LOG="$(curl -s -u "mcp:${TOKEN}" "${URL}/box/boot-log")"
 echo "${LOG}"
 [ "$(echo "${LOG}" | grep -c volume_created=)" -ge 2 ] || fail "boot log did not survive the restart"
 [ "$(echo "${LOG}" | sed -n 's/.*volume_created=\([^ ]*\).*/\1/p' | sort -u | wc -l)" = 1 ] || fail "volume_created changed across restart"

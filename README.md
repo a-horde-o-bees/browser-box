@@ -10,16 +10,16 @@ Each box starts as a fresh browser. Sign in to whatever accounts it should hold;
 
 ```
 your browser ──localhost:8080──┐
-                               ├─ Caddy ─┬─ web desktop (your login) ───────── Chromium ── volume: profile, sign-ins
-Claude session ─ Cloudflare ───┘         ├─ /box/agent (your login): Claude's access on/off ─┤
-                 Tunnel                  ├─ /mcp (Claude's login) ─ Playwright MCP ──────────┤
-                                         └─ /box/mcp (Claude's login) ─ hand_to_person ──────┘
+                               ├─ Caddy ─┬─ web desktop (desktop login) ────── Chromium ── volume: profile, sign-ins
+Claude session ─ Cloudflare ───┘         ├─ /box/agent (desktop login): Claude's access on/off ─┤
+                 Tunnel                  ├─ /mcp (MCP login) ─ Playwright MCP ──────────────────┤
+                                         └─ /box/mcp (MCP login) ─ hand_to_person ──────────────┘
 ```
 
 - **The computer** runs two containers: the box, and `cloudflared`, which connects out to Cloudflare. No router changes or open ports. `./box setup --local-only` leaves the tunnel out, for a box used only on that computer.
 - **The address** is one name on a domain in your Cloudflare account, `browserbox-<box name>.<domain>`, such as `browserbox-work.example.com`. Setup adds only that one DNS record; nothing else on the domain changes.
 - **You** open `http://localhost:8080` on that computer, or the box's address from anywhere, phones included.
-- **Claude** reaches `https://<address>/mcp` to drive the browser and `https://<address>/box/mcp` to hand a page to a person. The Claude environment holds Claude's login as a network secret for that address, and the repository's `.mcp.json` names the address. Sessions in other environments have no login and are refused.
+- **Claude** reaches `https://<address>/mcp` to drive the browser and `https://<address>/box/mcp` to hand a page to a person. The Claude environment holds the MCP login as a network secret for that address, and the repository's `.mcp.json` names the address. Sessions in other environments have no login and are refused.
 - **Availability:** whenever that computer is on and Docker is running. When it is off or asleep, Claude's browser tools fail to connect; nothing else breaks.
 
 ## What you need
@@ -90,7 +90,7 @@ Do these in order. Where a step differs by system, do only the part for yours.
    Then it:
    - creates the box's two Docker volumes, one for the browser profile and one for the tunnel's credentials;
    - builds the box (several minutes the first time);
-   - makes the desktop login (username `box`) and Claude's login (username `claude`), and hands each to you once: **save both in your password manager**. Where it can, setup copies the password to the clipboard (the Windows clipboard, on Windows) and shows nothing; paste it into your password manager, then press Enter, which clears the clipboard. Otherwise it shows the password, and Enter clears the screen. No copy is kept anywhere else;
+   - makes two logins and shows them once, together: the **desktop login** (username `box`), for you in a browser, and the **MCP login** (username `mcp`), which Claude uses for `/mcp` and `/box/mcp`. **Save both in your password manager.** Setup also offers to add them to a text file outside the box's folder, such as `~/browserbox-<name>-logins.txt`; otherwise the box keeps only one-way hashes of them. If you miss them, `./box new-secrets` makes new ones;
    - shows a long `https://dash.cloudflare.com/...` link: copy all of it (it may wrap across lines; in Windows Terminal, select it and press Ctrl+Shift+C), open it in a browser, sign in, and pick the domain. Setup creates the tunnel and adds the address, then deletes that Cloudflare sign-in;
    - starts the box and prints its addresses.
 
@@ -98,7 +98,7 @@ Do these in order. Where a step differs by system, do only the part for yours.
 4. **Open the box to check it works.** On that computer, go to `http://localhost:8080` (on Windows, in your Windows browser) and sign in with the desktop login; from anywhere else, `https://<address>`.
 5. **Make the address private, so nobody else even reaches the login** (recommended). Anyone who learns the address can reach the box's login prompt. Cloudflare Access, free for up to 50 people, puts an email check in front of it, while Claude's paths stay behind Claude's own login. In the Cloudflare dashboard, go to *Zero Trust → Access controls → Applications*, then:
    1. **Guard the whole address with your email.** Select *Create new application → Self-hosted and private → Add public hostname*, and enter the box's address with no path. Create a policy with *Action: Allow* and an *Include* rule of *Emails*, listing the addresses of the people who use the box. Save the application.
-   2. **Let Claude's paths through to Claude's login.** Create a second application the same way, with three public hostnames: the box's address with the paths `mcp`, `box/mcp`, and `box/boot-log`. Create a policy with *Action: Bypass* and an *Include* rule of *Everyone*. Save it. Claude cannot answer Access's email check, and these paths still require Claude's login.
+   2. **Let Claude's paths through to the MCP login.** Create a second application the same way, with three public hostnames: the box's address with the paths `mcp`, `box/mcp`, and `box/boot-log`. Create a policy with *Action: Bypass* and an *Include* rule of *Everyone*. Save it. Claude cannot answer Access's email check, and these paths still require the MCP login.
 
    Opening the box then asks first for a code sent to your email, then for the desktop login.
 6. **Check the box keeps its identity, before any accounts** (while this is a pilot). Restart the box and the computer a few times over a few days. After each start, `./box status` shows that start's line: it should show the same `volume_created` every time, `profile_present=yes` after the first, and your home address.
@@ -114,7 +114,7 @@ Do these in order. Where a step differs by system, do only the part for yours.
    3. **Turn Claude's access back on**, with the same switch or `./box agent on`.
 
    If you installed a password manager, note whether it needs unlocking after the next restart, and set its auto-lock to suit.
-8. **Connect Claude to the box.** In a Claude session for the repository this box serves, say "the browser box is up at" and the address. Claude asks you to save its login (username `claude`) in a secure form as the network secret for that address, never in the chat, and adds the box to that repository's `.mcp.json`, as two servers: one that drives the browser and one that hands a page to a person.
+8. **Connect Claude to the box.** In a Claude session for the repository this box serves, say "the browser box is up at" and the address. Claude asks you to save the MCP login (username `mcp`) in a secure form as the network secret for that address, never in the chat, and adds the box to that repository's `.mcp.json`, as two servers: one that drives the browser and one that hands a page to a person.
 
    ```json
    {
@@ -141,7 +141,7 @@ If Google signs the box out, turn Claude's access off at `https://<address>/box/
 | `./box up`, `./box down` | Start, stop; volumes are kept |
 | `./box status` | Containers, whether it answers locally and at its address, Claude's access, recipe version, last boot |
 | `./box agent off`, `./box agent on` | Turn Claude's access off (needed while signing in to Google) and on; the same as the switch at `/box/agent` |
-| `./box new-secrets [desktop\|claude]` | Replace a lost or leaked login |
+| `./box new-secrets [desktop\|mcp]` | Replace a lost or leaked login, and show the new one |
 | `./box new-tunnel` | Replace the tunnel, same address |
 | `./box update [FILE]` | Newest recipe (or a downloaded `browser-box.tar.gz`), rebuild, restart |
 | `./box logs` | Follow the logs |
@@ -151,7 +151,7 @@ If Google signs the box out, turn Claude's access off at `https://<address>/box/
 | What | Where | Notes |
 |---|---|---|
 | Browser sign-ins | `<name>-profile` volume | The thing to protect. Readable by anyone who can use Docker on that computer |
-| Desktop and Claude logins | Your password manager; the Claude environment | The box keeps only one-way hashes, in `.env` |
+| Desktop and MCP logins | Your password manager (and the text file, if setup made one); the MCP login also in the Claude environment | The box keeps only one-way hashes, in `.env` |
 | Tunnel credentials | `<name>-tunnel` volume | Only run this one tunnel. Never in the folder |
 | Cloudflare sign-in | Nowhere | Made during setup or `new-tunnel`, deleted right after |
 
@@ -161,8 +161,8 @@ Docker restarts the box after a reboot without anyone present, so whatever it ne
 
 | Lost | Do | What changes |
 |---|---|---|
-| Desktop password | `./box new-secrets desktop` | Nothing in the browser |
-| Claude's login | `./box new-secrets claude`, then update the Claude environment's network secret | Nothing in the browser |
+| Desktop login | `./box new-secrets desktop` | Nothing in the browser |
+| MCP login | `./box new-secrets mcp`, then update the Claude environment's network secret | Nothing in the browser |
 | Tunnel credentials, or a leak suspected | `./box new-tunnel` (one Cloudflare sign-in) | Old tunnel deleted; same address; Claude's settings unchanged |
 | The folder | Get the box again, copy `.env.example` to `.env`, set the same `BOX_NAME` and `BOX_HOSTNAME`, run `./box setup` | Finds both volumes: the same browser and tunnel; new logins |
 | The profile volume | Sign in to the accounts again | A new browser to Google |
@@ -190,7 +190,7 @@ This deletes the box's sign-ins for good.
 1. In the box's folder, `./box down`.
 2. Delete its volumes, where `<name>` is `BOX_NAME` in `.env`: `docker volume rm <name>-profile <name>-tunnel`.
 3. In the Cloudflare dashboard, delete the tunnel named `<name>` (under *Networks → Tunnels*), the DNS record for its address, and its two Access applications if you made them.
-4. Delete the folder, the box's logins in your password manager, and Claude's login and `.mcp.json` entries in the Claude environment and repository that used it.
+4. Delete the folder, the box's logins in your password manager, and the MCP login and `.mcp.json` entries in the Claude environment and repository that used it.
 
 ## Keeping Google from seeing a new device
 
@@ -199,7 +199,7 @@ Google locks or challenges accounts that seem to sign in from new devices or pla
 - **Same device:** the profile lives in the `<name>-profile` volume. It is marked external, so no `docker compose` command deletes it, and rebuilds and updates keep it.
 - **Same place:** the box's outgoing address is the computer's internet connection. Run it on a computer that stays home, so Google sees the network you already sign in from.
 - **One copy only:** never run a box with real accounts on a second computer, and never copy its volume. Two copies on one tunnel would also split Claude's connections between them.
-- **Watch it:** every start adds a line, shown by `./box status` and at `/box/boot-log` (Claude's login), with the outgoing address, where it appears to be, whether the volume is the original, and the Chromium version.
+- **Watch it:** every start adds a line, shown by `./box status` and at `/box/boot-log` (MCP login), with the outgoing address, where it appears to be, whether the volume is the original, and the Chromium version.
 
 ## Updating
 
@@ -207,7 +207,7 @@ Google locks or challenges accounts that seem to sign in from new devices or pla
 
 ## Several boxes
 
-Each box is its own folder with its own name, volumes, logins, tunnel, and address, such as `browserbox-work.example.com` and `browserbox-family.example.com`. Separate addresses also keep the boxes' web desktops apart in your browser. Give each a different `BOX_LOCAL_PORT` in `.env` if two run on one computer. Save each box's Claude login only in the Claude environment for its repository, so each environment reaches only its own box. Boxes on one computer share its home address, which is normal for several browsers in one household.
+Each box is its own folder with its own name, volumes, logins, tunnel, and address, such as `browserbox-work.example.com` and `browserbox-family.example.com`. Separate addresses also keep the boxes' web desktops apart in your browser. Give each a different `BOX_LOCAL_PORT` in `.env` if two run on one computer. Save each box's MCP login only in the Claude environment for its repository, so each environment reaches only its own box. Boxes on one computer share its home address, which is normal for several browsers in one household.
 
 ## Rules for Claude in a box
 
@@ -237,7 +237,7 @@ The box gives these to Claude itself, as the instructions of its `browser-box-pe
 | `root/usr/bin/wrapped-chromium` | Starts Chromium with the persistent profile; debugging port on 127.0.0.1 only while Claude's access is on; starts it again when the access switches |
 | `root/usr/bin/box-agent` | Turns Claude's access on or off (kept in the profile volume) and restarts Chromium to match |
 | `root/usr/local/lib/box/helper.js` | The switch page at `/box/agent` and the `hand_to_person` tool at `/box/mcp` |
-| `root/etc/caddy/Caddyfile` | Front door: `/mcp`, `/box/mcp`, and `/box/boot-log` need Claude's login, everything else the desktop login, each checked against its hash |
+| `root/etc/caddy/Caddyfile` | Front door: `/mcp`, `/box/mcp`, and `/box/boot-log` need the MCP login, everything else the desktop login, each checked against its hash |
 | `root/custom-cont-init.d/50-box-identity-log` | Appends the per-start identity line |
 | `root/custom-services.d/` | Runs Caddy, Playwright MCP (only while Claude's access is on), and the helper |
 | `smoke-test.sh` | Runs a throwaway copy of an image and checks the logins, Claude's access to Chromium, the hand-over tool, the access switch, restart persistence, and that no password lands on the volume |

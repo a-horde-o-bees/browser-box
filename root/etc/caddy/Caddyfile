@@ -8,10 +8,10 @@
 # usable password. Hashes are cached after the first check, so Claude's
 # frequent requests stay fast.
 :8080 {
-	# Claude: Playwright MCP.
+	# Claude (MCP login): Playwright MCP.
 	handle /mcp* {
 		basic_auth {
-			claude {$BOX_AGENT_HASH}
+			mcp {$BOX_MCP_HASH}
 		}
 		reverse_proxy 127.0.0.1:8931 {
 			header_up Host localhost:8931
@@ -19,20 +19,20 @@
 		}
 	}
 
-	# Claude: the per-boot identity log.
+	# Claude (MCP login): the per-boot identity log.
 	handle /box/boot-log {
 		basic_auth {
-			claude {$BOX_AGENT_HASH}
+			mcp {$BOX_MCP_HASH}
 		}
 		root * /config/box
 		rewrite * /boot-log.txt
 		file_server
 	}
 
-	# Claude: the box's hand_to_person tool and its rules for using the box.
+	# Claude (MCP login): the box's hand_to_person tool and its rules for using the box.
 	handle /box/mcp {
 		basic_auth {
-			claude {$BOX_AGENT_HASH}
+			mcp {$BOX_MCP_HASH}
 		}
 		reverse_proxy unix//run/box/helper.sock
 	}
