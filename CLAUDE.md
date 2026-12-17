@@ -9,7 +9,7 @@ A Docker-hosted Chromium with a web desktop for people and Playwright MCP for Cl
 - `Dockerfile`, `compose.yaml`, `.env.example` — the image, the containers and volumes, and the settings template
 - `root/` — files copied into the image: Chromium launcher, Caddy front door, startup scripts, services
 - `smoke-test.sh` — throwaway-container checks run by CI
-- `.github/workflows/test.yml` — packages the box, tests the unpacked package, publishes it on `main`
+- `.github/workflows/test.yml` — packages the box, tests the unpacked package (skipped when only `*.md` files changed), publishes it on `main`
 
 ## Working rules
 
