@@ -23,16 +23,26 @@ Claude session ─ Cloudflare ───┘         └─ /mcp (Claude's login) 
 ## What you need
 
 - **A computer that stays home and stays on.** Google sees the box at that computer's internet connection, and Claude reaches it only while the computer is awake. A desktop, or a laptop that stays plugged in at home, works. It needs about 4 GB of memory free for the box.
-- **Docker:** Docker Desktop on macOS or Windows, Docker Engine on Linux.
-- **On Windows, WSL (Ubuntu).** The box's commands run in an Ubuntu terminal. See [On Windows](#on-windows) before you start.
+- **Docker**, and on Windows also WSL (Ubuntu). Step 1 below installs them.
 - **A Cloudflare account with a domain on it** (its DNS run by Cloudflare), for reaching the box from anywhere and for Claude. Not needed for a box used only on that computer (`./box setup --local-only`).
 - **A password manager** for the two logins setup makes.
 
 ## Install
 
-1. **Docker.** Install Docker on the computer that will host the box, and start it.
-   - **macOS and Windows:** Docker Desktop. In its Settings, turn on *Start Docker Desktop when you sign in*, so the box comes back after a restart. On macOS, give it at least 4 GB of memory under Resources. On Windows, also see [On Windows](#on-windows).
-   - **Linux:** Docker Engine with the Compose plugin. Make it start at boot and let your user run it without `sudo`, then sign out and back in:
+Do these in order. Where a step differs by system, do only the part for yours.
+
+1. **Prepare the computer.**
+   - **Windows:**
+     1. Open PowerShell as Administrator, run the command below, and restart. After the restart an Ubuntu window asks for a Linux username and password; they are only for Ubuntu. If it reports that virtualization is off, turn it on in the computer's firmware (BIOS) settings.
+
+        ```powershell
+        wsl --install
+        ```
+
+     2. Install Docker Desktop. In its Settings turn on *General → Use the WSL 2 based engine* (the default), *General → Start Docker Desktop when you sign in*, and *Resources → WSL integration → Ubuntu*, then *Apply & restart*. Docker's memory limit is WSL's, half the computer's memory by default, so on a computer with 8 GB or more there is nothing to set.
+     3. Open Ubuntu from the Start menu. Run every command from here on in it, not in PowerShell.
+   - **macOS:** install Docker Desktop. In its Settings turn on *Start Docker Desktop when you sign in*, and give it at least 4 GB of memory under *Resources*.
+   - **Linux:** install Docker Engine with the Compose plugin. Make it start at boot and let your user run it without `sudo`, then sign out and back in:
 
      ```bash
      sudo systemctl enable --now docker
@@ -42,62 +52,58 @@ Claude session ─ Cloudflare ───┘         └─ /mcp (Claude's login) 
      sudo usermod -aG docker "$USER"
      ```
 
-   Check it with `docker info`: it should print details, not an error.
-2. **Get the box.** In a terminal, in the folder where it should live:
+   - **Every system:** set the computer never to sleep while plugged in (Windows: *Settings → System → Power*; macOS: *System Settings → Energy*, or *Battery → Options* on a laptop). The screen may still turn off.
+
+   Check Docker with `docker info`: it should print details, not an error.
+
+   Docker Desktop starts only once someone signs in to the computer, so on macOS and Windows the box is down after any restart, including one for an update, until then. Docker Engine on Linux starts at boot. Either way the box starts with Docker; no command is needed.
+2. **Get the box.** In a terminal (Ubuntu on Windows), in your home folder:
+
+   ```bash
+   cd ~
+   ```
 
    ```bash
    curl -fsSL https://github.com/a-horde-o-bees/browser-box/releases/latest/download/browser-box.tar.gz | tar -xz
    ```
 
-   That makes a `browser-box` folder. On macOS or Linux, [downloading the file](https://github.com/a-horde-o-bees/browser-box/releases/latest/download/browser-box.tar.gz) and double-clicking it, or cloning this repository, works the same. On Windows, run the command in Ubuntu.
-   - **Where:** any folder in your home folder. The folder holds settings and one-way hashes, nothing that unlocks anything, but keep it out of iCloud Drive, OneDrive, and Dropbox anyway. On Windows, use the WSL home folder (`~`), not `/mnt/c`.
+   That makes a `browser-box` folder. It holds settings and one-way hashes, nothing that unlocks anything, but keep it out of iCloud Drive, OneDrive, and Dropbox anyway. On Windows, keep it in Ubuntu's home folder, never under `/mnt/c`: there it is slow, and its `.env` cannot be made private. On macOS or Linux, [downloading the file](https://github.com/a-horde-o-bees/browser-box/releases/latest/download/browser-box.tar.gz) and double-clicking it, or cloning this repository, works the same.
 3. **Set it up:**
 
    ```bash
-   cd browser-box && ./box setup
+   cd ~/browser-box && ./box setup
    ```
 
    It asks for a name for the box and its address, such as `my-browser.example.com` (any name under a domain in your Cloudflare account). Then it:
    - creates the box's two Docker volumes, one for the browser profile and one for the tunnel's credentials;
-   - builds the box (a few minutes the first time);
-   - makes the desktop login (username `box`) and Claude's login (username `claude`), and hands each to you once: **save both in your password manager**. Where it can, setup copies the password to the clipboard and shows nothing; paste it into your password manager, then press Enter, which clears the clipboard. Otherwise it shows the password, and Enter clears the screen. No copy is kept anywhere else;
+   - builds the box (several minutes the first time);
+   - makes the desktop login (username `box`) and Claude's login (username `claude`), and hands each to you once: **save both in your password manager**. Where it can, setup copies the password to the clipboard (the Windows clipboard, on Windows) and shows nothing; paste it into your password manager, then press Enter, which clears the clipboard. Otherwise it shows the password, and Enter clears the screen. No copy is kept anywhere else;
    - shows a long `https://dash.cloudflare.com/...` link: copy all of it (it may wrap across lines; in Windows Terminal, select it and press Ctrl+Shift+C), open it in a browser, sign in, and pick the domain. Setup creates the tunnel and its address, then deletes that Cloudflare sign-in;
    - starts the box and prints its addresses.
 
-   Running `./box setup` again repairs and keeps what exists. The box restarts on its own after a reboot while Docker is running; see [Keeping it reachable](#keeping-it-reachable).
-4. **Open it.** On that computer, go to `http://localhost:8080` and sign in with the desktop login; from anywhere else, `https://<address>`. Then follow the [pilot checklist](#pilot-checklist) to sign in to the box's accounts.
-5. **Connect Claude.** In a Claude session for the repository this box serves, say "the browser box is up at" and the address. Claude asks you to save its login (username `claude`) in a secure form as the network secret for that address, never in the chat, and adds the box to that repository's `.mcp.json`:
+   Running `./box setup` again repairs and keeps what exists.
+4. **Open it.** On that computer, go to `http://localhost:8080` (on Windows, in your Windows browser) and sign in with the desktop login; from anywhere else, `https://<address>`.
+5. **Check its identity, before any accounts** (while this is a pilot). Restart the box and the computer a few times over a few days. After each start, `./box status` shows that start's line: it should show the same `volume_created` every time, `profile_present=yes` after the first, and your home address.
+6. **Sign in to the accounts.** Turn Claude's access off first, since Google has refused sign-ins from browsers with a debugging port open:
+
+   ```bash
+   cd ~/browser-box && ./box agent off
+   ```
+
+   In the web desktop: install your password manager's extension from the Chrome Web Store if you want it there, set Chromium to *Continue where you left off*, and sign in to the accounts. Chromium is not Google Chrome: websites, Google accounts, and Chrome Web Store extensions work, but *Sign in to Chrome* sync does not, so nothing arrives from your other Chrome profiles. Then turn Claude's access back on:
+
+   ```bash
+   cd ~/browser-box && ./box agent on
+   ```
+
+   If you installed a password manager, note whether it needs unlocking after the next restart, and set its auto-lock to suit.
+7. **Connect Claude.** In a Claude session for the repository this box serves, say "the browser box is up at" and the address. Claude asks you to save its login (username `claude`) in a secure form as the network secret for that address, never in the chat, and adds the box to that repository's `.mcp.json`:
 
    ```json
    { "mcpServers": { "browser-box": { "type": "http", "url": "https://my-browser.example.com/mcp" } } }
    ```
 
-## On Windows
-
-The box runs in Docker Desktop and its commands run in an Ubuntu terminal under WSL. Do this before the Install steps.
-
-1. **WSL.** Open PowerShell as Administrator and run the command below, then restart. After the restart an Ubuntu window asks for a Linux username and password; they are only for Ubuntu. If it reports that virtualization is off, turn it on in the computer's firmware (BIOS) settings.
-
-   ```powershell
-   wsl --install
-   ```
-
-2. **Docker Desktop.** Install it, and in its Settings turn on:
-   - *General → Use the WSL 2 based engine* (the default);
-   - *General → Start Docker Desktop when you sign in*;
-   - *Resources → WSL integration → Ubuntu*, then *Apply & restart*.
-
-   With the WSL engine, Docker's memory limit is WSL's, half the computer's memory by default, so on a computer with 8 GB or more there is nothing to set.
-3. **Work in Ubuntu.** Open Ubuntu from the Start menu and run every command in this README there: the download (step 2 of Install, with `curl`, rather than downloading in Windows), `./box setup`, and the rest. Keep the box in the Ubuntu home folder (`cd ~`), not under `/mnt/c`: there it is slow, and its `.env` cannot be made private.
-4. **Using it.** Setup's passwords go to the Windows clipboard. `http://localhost:8080` opens in your Windows browser.
-
-## Keeping it reachable
-
-The box answers only while its computer is awake and Docker is running.
-
-- **Sleep:** set the computer never to sleep while plugged in: Windows, *Settings → System → Power*; macOS, *System Settings → Energy* (on a laptop, *Battery → Options*). The screen may still turn off.
-- **After a restart:** Docker Desktop starts when someone signs in to the computer, not before, so on macOS and Windows the box stays down until then. Docker Engine on Linux starts at boot. Either way the box starts with Docker; no command is needed.
-- **Updates that restart the computer** take the box down until it is back and signed in.
+   Then check, from a session in that repository, that Claude can list tabs, open pages, and use each account without Google asking to verify.
 
 ## Commands
 
@@ -140,7 +146,7 @@ Start with `./box status`, then `./box logs`.
 | What you see | Do |
 |---|---|
 | "Docker is not installed" or "not running" | Start Docker Desktop (or the docker service). On Windows, check that *Resources → WSL integration → Ubuntu* is on. |
-| "permission denied" talking to Docker, on Linux | Add your user to the `docker` group (Install, step 1), then sign out and back in. |
+| "permission denied" talking to Docker, on Linux | Run `sudo usermod -aG docker "$USER"`, then sign out and back in. |
 | "port is already allocated", or nothing at `localhost:8080` | Another program uses the port. Set `BOX_LOCAL_PORT` in `.env` to another, such as `8081`, then `./box up`. |
 | The address shows Cloudflare error 1033, or does not answer while `localhost` does | The tunnel is not connected. Check `./box status`; if the tunnel container is running and it still fails, `./box new-tunnel`. |
 | Setup stopped partway, or the Cloudflare sign-in timed out | Run `./box setup` again; it keeps what is done. |
@@ -164,15 +170,6 @@ Google locks or challenges accounts that seem to sign in from new devices or pla
 - **Same place:** the box's outgoing address is the computer's internet connection. Run it on a computer that stays home, so Google sees the network you already sign in from.
 - **One copy only:** never run a box with real accounts on a second computer, and never copy its volume. Two copies on one tunnel would also split Claude's connections between them.
 - **Watch it:** every start adds a line, shown by `./box status` and at `/box/boot-log` (Claude's login), with the outgoing address, where it appears to be, whether the volume is the original, and the Chromium version.
-
-## Pilot checklist
-
-1. **Identity, before any accounts.** Restart the box and the computer a few times over a few days. Every boot line should show the same `volume_created`, `profile_present=yes` after the first, and your home address.
-2. **Sign-ins.** Run `./box agent off` (Google has refused sign-ins from browsers with a debugging port open). In the web desktop: install your password manager's extension from the Chrome Web Store if you want it there, set Chromium to *Continue where you left off*, and sign in to the accounts. Then run `./box agent on`.
-3. **Claude access.** From a session in the box's repository, check that Claude can list tabs, open pages, and use each account without Google asking to verify.
-4. **Password manager after restarts.** If you installed one, note whether it needs unlocking after each start, and set its auto-lock to suit.
-
-Chromium is not Google Chrome: websites, Google accounts, and Chrome Web Store extensions work, but *Sign in to Chrome* sync does not, so nothing arrives from your other Chrome profiles.
 
 ## Updating
 
