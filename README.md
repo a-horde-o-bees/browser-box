@@ -205,4 +205,4 @@ Each box is its own folder with its own name, volumes, logins, tunnel, and addre
 | `root/custom-services.d/` | Runs Caddy and Playwright MCP |
 | `smoke-test.sh` | Runs a throwaway copy of an image and checks the logins, Claude's access to Chromium, restart persistence, and that no password lands on the volume |
 | `box-release` | Only in the download: where and when it was packaged |
-| `.github/workflows/test.yml` | Packages the box, tests the unpacked package, and on `main` publishes it as the latest release |
+| `.github/workflows/test.yml` | Packages the box, tests the unpacked package (skipped when only `*.md` files changed), and on `main` publishes it as the latest release |
