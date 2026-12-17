@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# Sets up and runs the browser box on this computer. See README.md.
+#
+#   ./box setup [--local-only]   first run: settings, secrets, profile volume,
+#                                Cloudflare Tunnel, build and start
+#   ./box up | down              start | stop (the profile is kept)
+#   ./box status                 containers, local and public checks, last boot
+#   ./box agent on|off           Claude access (off while signing in to Google)
+#   ./box update                 pull the repository, rebuild, restart
+#   ./box secrets                show the desktop password and agent token
+#   ./box logs                   follow the box's logs
+#
+# Needs Docker with Compose v2. Runs on macOS, Linux, and Windows under WSL.
+# Safe to run again: every step skips what is already done.
+
+set -euo pipefail
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "${DIR}"
+ENV_FILE="${DIR}/.env"
+CF_DIR="${DIR}/.cloudflared"
+CF_HOME="${HOME}/.cloudflared"        # Cloudflare login, shared by all boxes
+CF_IMAGE="cloudflare/cloudflared:latest"
+
+say()  { printf '\n==> %s\n' "$*"; }
+info() { printf '    %s\n' "$*"; }
+die()  { printf '\nError: %s\n' "$*" >&2; exit 1; }
+
+# --- .env helpers (portable: no sed -i, works with macOS bash 3.2) ---------
+
+env_get() {
+  [ -f "${ENV_FILE}" ] || return 0
+  awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); v=$0 } END { if (v!="") print v }' "${ENV_FILE}"
+}
+
+env_set() {
+  local key="$1" value="$2" tmp
+  tmp="$(mktemp)"
+  if grep -q "^${key}=" "${ENV_FILE}" 2>/dev/null; then
+    awk -F= -v k="${key}" -v v="${value}" '$1==k { print k "=" v; next } { print }' "${ENV_FILE}" > "${tmp}"
+  else
+    cat "${ENV_FILE}" > "${tmp}"
+    printf '%s=%s\n' "${key}" "${value}" >> "${tmp}"
+  fi
+  cat "${tmp}" > "${ENV_FILE}"
+  rm -f "${tmp}"
+}
+
+random_alnum() {
+  LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c "$1"
+}
+
+compose() { docker compose --env-file "${ENV_FILE}" "$@"; }
+
+# --- checks -----------------------------------------------------------------
+
+need_docker() {
+  command -v docker >/dev/null 2>&1 || die "Docker is not installed. Install Docker Desktop (macOS, Windows) or Docker Engine (Linux), then run this again."
+  docker info >/dev/null 2>&1 || die "Docker is installed but not running. Start Docker Desktop (or the docker service) and run this again."
+  docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing. Update Docker."
+}
+
+need_env() {
+  [ -f "${ENV_FILE}" ] || die "No .env yet. Run ./box setup first."
+}
+
+wait_for_local() {
+  local port url
+  port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
+  url="http://127.0.0.1:${port}/"
+  for _ in $(seq 1 90); do
+    # 401 means the front door is up and asking for the password.
+    if [ "$(curl -s -o /dev/null -w '%{http_code}' "${url}" || true)" = 401 ]; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# --- setup steps ------------------------------------------------------------
+
+setup_env() {
+  say "Settings and secrets (.env)"
+  if [ ! -f "${ENV_FILE}" ]; then
+    cp .env.example "${ENV_FILE}"
+    chmod 600 "${ENV_FILE}"
+    info "Created .env from .env.example."
+  fi
+
+  if [ -z "$(env_get BOX_GUI_PASSWORD)" ]; then
+    env_set BOX_GUI_PASSWORD "$(random_alnum 24)"
+    info "Generated the desktop password."
+    GENERATED=1
+  fi
+  if [ -z "$(env_get BOX_AGENT_TOKEN)" ]; then
+    env_set BOX_AGENT_TOKEN "$(random_alnum 48)"
+    info "Generated the agent token."
+    GENERATED=1
+  fi
+  env_set BOX_UID "$(id -u)"
+  env_set BOX_GID "$(id -g)"
+
+  if [ "${LOCAL_ONLY}" = 1 ]; then
+    env_set BOX_HOSTNAME none
+  elif [ -z "$(env_get BOX_HOSTNAME)" ]; then
+    printf '\n    Public address for this box, on a domain in your Cloudflare account\n'
+    printf '    (for example nkcc-browser.example.com), or "none" for local-only: '
+    read -r answer
+    [ -n "${answer}" ] || die "No address given."
+    env_set BOX_HOSTNAME "${answer}"
+  fi
+  info "Box: $(env_get BOX_NAME)   Address: $(env_get BOX_HOSTNAME)"
+}
+
+setup_volume() {
+  local vol
+  vol="$(env_get BOX_NAME)-profile"
+  say "Profile volume (${vol})"
+  if docker volume inspect "${vol}" >/dev/null 2>&1; then
+    info "Already exists; keeping it (it holds the sign-ins)."
+  else
+    docker volume create "${vol}" >/dev/null
+    info "Created."
+  fi
+}
+
+cloudflared_run() {
+  # Runs cloudflared from its image as this user, with the shared Cloudflare
+  # login and this box's tunnel folder mounted.
+  local tty=""
+  if [ -t 0 ] && [ -t 1 ]; then tty="-it"; fi
+  docker run --rm ${tty} \
+    --user "$(id -u):$(id -g)" \
+    -e HOME=/home/nonroot \
+    -v "${CF_HOME}:/home/nonroot/.cloudflared" \
+    -v "${CF_DIR}:/box" \
+    "${CF_IMAGE}" "$@"
+}
+
+setup_tunnel() {
+  local host name id
+  host="$(env_get BOX_HOSTNAME)"
+  if [ "${host}" = none ]; then
+    say "Cloudflare Tunnel: skipped (local-only)"
+    env_set COMPOSE_PROFILES ""
+    return 0
+  fi
+  name="$(env_get BOX_NAME)"
+  say "Cloudflare Tunnel for ${host}"
+  mkdir -p "${CF_HOME}" "${CF_DIR}"
+
+  if [ ! -f "${CF_HOME}/cert.pem" ]; then
+    info "Signing in to Cloudflare. Open the link below, sign in, and choose"
+    info "the domain ${host#*.}. This happens once per computer."
+    cloudflared_run tunnel login
+  fi
+
+  if [ ! -f "${CF_DIR}/credentials.json" ]; then
+    cloudflared_run tunnel create --credentials-file /box/credentials.json "${name}" \
+      || die "Could not create tunnel '${name}'. If a tunnel with that name already exists in Cloudflare (Zero Trust > Networks > Tunnels) from an earlier setup, delete it there and run setup again."
+  else
+    info "Tunnel credentials already present; reusing them."
+  fi
+  id="$(sed -n 's/.*"TunnelID":"\([^"]*\)".*/\1/p' "${CF_DIR}/credentials.json")"
+  [ -n "${id}" ] || die "Could not read the tunnel id from .cloudflared/credentials.json."
+
+  cloudflared_run tunnel route dns --overwrite-dns "${id}" "${host}"
+
+  cat > "${CF_DIR}/config.yml" <<EOF
+tunnel: ${id}
+credentials-file: /etc/cloudflared/credentials.json
+ingress:
+  - hostname: ${host}
+    service: http://browser:8080
+  - service: http_status:404
+EOF
+  env_set COMPOSE_PROFILES tunnel
+  info "Tunnel ${id} routes ${host} to this box."
+}
+
+start_box() {
+  say "Building and starting the box (the first build takes a few minutes)"
+  compose up -d --build
+  info "Waiting for it to answer..."
+  wait_for_local || die "The box did not come up. See ./box logs"
+  info "Up."
+}
+
+summary() {
+  local port host
+  port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
+  host="$(env_get BOX_HOSTNAME)"
+  say "Done"
+  info "On this computer:  http://localhost:${port}"
+  if [ "${host}" != none ]; then info "Anywhere:          https://${host}"; fi
+  info "Desktop login:     $(env_get BOX_GUI_USER) / (password: ./box secrets)"
+  if [ "${GENERATED:-0}" = 1 ]; then
+    printf '\n    New secrets were generated. Save both in Proton Pass now:\n'
+    show_secrets
+  fi
+  if [ "${host}" != none ]; then
+    printf '\n    To connect Claude: in a Claude session for this repository, say\n'
+    printf '    "the browser box is up at %s". Claude will ask you to save the\n' "${host}"
+    printf '    agent token in a secure form; never paste it into the chat.\n'
+  fi
+}
+
+show_secrets() {
+  need_env
+  info "Desktop password:  $(env_get BOX_GUI_PASSWORD)"
+  info "Agent token:       $(env_get BOX_AGENT_TOKEN)"
+}
+
+# --- commands ---------------------------------------------------------------
+
+cmd_setup() {
+  LOCAL_ONLY=0
+  [ "${1:-}" = "--local-only" ] && LOCAL_ONLY=1
+  need_docker
+  setup_env
+  setup_volume
+  setup_tunnel
+  start_box
+  summary
+}
+
+cmd_status() {
+  need_env
+  local port host token
+  port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
+  host="$(env_get BOX_HOSTNAME)"
+  token="$(env_get BOX_AGENT_TOKEN)"
+  compose ps
+  printf '\nLocal front door:  %s\n' "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" || echo down) (401 = up)"
+  if [ "${host}" != none ]; then
+    printf 'Public address:    %s\n' "$(curl -s -o /dev/null -w '%{http_code}' "https://${host}/" || echo unreachable) (401 = up)"
+  fi
+  printf '\nLast boot:\n'
+  curl -s -H "Authorization: Bearer ${token}" "http://127.0.0.1:${port}/box/boot-log" | tail -1
+}
+
+cmd_agent() {
+  need_env
+  case "${1:-}" in
+    on|off) ;;
+    *) die "Usage: ./box agent on|off" ;;
+  esac
+  env_set BOX_AGENT_ACCESS "$1"
+  compose up -d
+  wait_for_local || die "The box did not come back up. See ./box logs"
+  info "Claude access is $1."
+}
+
+cmd_update() {
+  need_env
+  need_docker
+  git -C "${DIR}" pull --ff-only
+  compose up -d --build
+  wait_for_local || die "The box did not come back up. See ./box logs"
+  info "Updated; same profile volume."
+}
+
+case "${1:-}" in
+  setup)   shift; cmd_setup "$@" ;;
+  up)      need_env; need_docker; compose up -d; wait_for_local && info "Up." ;;
+  down)    need_env; compose down; info "Stopped. The profile volume is kept." ;;
+  status)  cmd_status ;;
+  agent)   shift; cmd_agent "$@" ;;
+  update)  cmd_update ;;
+  secrets) show_secrets ;;
+  logs)    need_env; compose logs -f --tail 100 ;;
+  *)       sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

@@ -15,7 +15,7 @@ Claude session ─ Cloudflare ───┘         └─ /mcp (token) ── Pl
                  Tunnel
 ```
 
-- **The computer** runs two containers from `compose.yaml`: the box, and `cloudflared`, which connects out to Cloudflare. No router changes or open ports.
+- **The computer** runs two containers from `compose.yaml`: the box, and `cloudflared`, which connects out to Cloudflare. No router changes or open ports. `./box setup --local-only` leaves the tunnel out, for a box used only on that computer.
 - **You** open `http://localhost:8080` on that computer, or the tunnel address from elsewhere.
 - **Claude** reaches `https://<address>/mcp` through the tunnel. The Claude environment holds the token as a network secret for that address, and the repository's `.mcp.json` names the address. Sessions in other environments have no token and are refused.
 - **Availability:** whenever that computer is on and Docker is running. When it is off or asleep, Claude's browser tools fail to connect; nothing else breaks.
@@ -34,8 +34,10 @@ Google locks or challenges accounts that seem to sign in from new devices or pla
 | Path | Role |
 |---|---|
 | `Dockerfile` | linuxserver.io Chromium web desktop + Playwright MCP + Caddy |
+| `box` | Sets up and runs everything: `setup`, `up`, `down`, `status`, `agent on\|off`, `update`, `secrets`, `logs` |
 | `compose.yaml` | Runs the box and the tunnel; profile volume; local port bound to this computer only |
-| `.env.example` | Settings and secrets to copy into `.env`, which git ignores |
+| `.env.example` | Template for `.env`, which `./box setup` fills in and git ignores |
+| `.cloudflared/` | Made by `./box setup`: this box's tunnel config and credentials; git ignores it |
 | `root/usr/bin/wrapped-chromium` | Starts Chromium with the persistent profile; debugging port on 127.0.0.1 only when `BOX_AGENT_ACCESS=on` |
 | `root/etc/caddy/Caddyfile` | Front door: `/mcp` and `/box/boot-log` need the agent token; everything else needs the desktop password |
 | `root/custom-cont-init.d/10-box-secrets` | Moves the secrets into root-only files in memory so the desktop session and Chromium never receive them |
@@ -46,35 +48,30 @@ Google locks or challenges accounts that seem to sign in from new devices or pla
 
 ## Setup
 
-1. **Docker.** Install Docker Desktop (Mac or Windows) or Docker Engine (Linux) on the computer that will host the box. Give Docker at least 4 GB of memory. Images exist for Intel and Apple-silicon machines.
-2. **The repository.** Clone it on that computer and open a terminal in `infra/browser-box`.
-3. **Secrets.** Copy `.env.example` to `.env`. Generate `BOX_GUI_PASSWORD` and `BOX_AGENT_TOKEN` in Proton Pass and save them there.
-4. **Tunnel.** In Cloudflare: Zero Trust → Networks → Tunnels → Create a tunnel (Cloudflared). Name it after the box. Copy its token into `TUNNEL_TOKEN`. Add a public hostname, such as `nkcc-browser.ahordeobees.com`, with service `http://browser:8080`.
-5. **The profile volume**, once ever:
+1. **Docker.** Install Docker Desktop (Mac or Windows) or Docker Engine (Linux) on the computer that will host the box, and start it. Give Docker at least 4 GB of memory. On Windows, run the steps below in a WSL (Ubuntu) terminal with Docker Desktop's WSL integration on.
+2. **The repository.** Clone it on that computer.
+3. **Run the setup:**
 
    ```bash
-   docker volume create nkcc-browser-profile
+   cd infra/browser-box && ./box setup
    ```
 
-6. **Start it:**
+   It asks for the address, such as `nkcc-browser.ahordeobees.com` (any name under a domain in your Cloudflare account). The first time on a computer, it shows a Cloudflare link: open it, sign in, pick the domain, and authorize. Then it does the rest on its own: generates the desktop password and agent token, creates the profile volume, creates the tunnel and its DNS record, builds, and starts the box. The first build takes a few minutes.
+4. **Save the two secrets** it prints, the desktop password and the agent token, in Proton Pass. `./box secrets` shows them again.
+5. **Connect Claude.** In a Claude session for this repository, say "the browser box is up at" and the address. Claude asks you to save the agent token as the network secret for that address, in a secure form, never in chat, and adds the box to `.mcp.json`.
 
-   ```bash
-   docker compose up -d --build
-   ```
-
-   It restarts on its own after a reboot while Docker is running. `docker compose down` stops it; the profile stays.
-7. **Connect Claude.** In a Claude session for this repository, ask Claude to connect the browser box. It will ask you to save `BOX_AGENT_TOKEN` as the network secret for the tunnel address, in a secure form, never in chat, and then add the box to `.mcp.json`.
+`./box setup` is safe to run again: it keeps the secrets, volume, and tunnel it already made. The box restarts on its own after a reboot while Docker is running. `./box status` shows whether it answers locally and through the tunnel, and its last boot line. `./box down` stops it; the profile stays.
 
 ## Pilot checklist
 
 1. **Identity, before any accounts.** Restart the box and the computer a few times over a few days. Every line in `/box/boot-log` should show the same `volume_created`, `profile_present=yes` after the first, and your home address.
-2. **Sign-ins.** Set `BOX_AGENT_ACCESS=off` in `.env` and run `docker compose up -d` (Google has refused sign-ins from browsers with a debugging port open). In the web desktop: install Proton Pass from the Chrome Web Store and sign in, set Chromium to *Continue where you left off*, then sign in to the Google accounts. Set it back to `on` and run `docker compose up -d` again.
+2. **Sign-ins.** Run `./box agent off` (Google has refused sign-ins from browsers with a debugging port open). In the web desktop: install Proton Pass from the Chrome Web Store and sign in, set Chromium to *Continue where you left off*, then sign in to the Google accounts. Then run `./box agent on`.
 3. **Claude access.** From a session in this repository, check that Claude can list tabs, open pages, and read Gmail in each account without Google asking to verify.
 4. **Proton Pass after restarts.** Note whether it needs unlocking after each start, and choose its auto-lock setting accordingly.
 
 ## Updating
 
-Pull the repository and run `docker compose up -d --build`. The new image starts on the same volume, so sign-ins and identity carry over; only the Chromium version changes, like a normal browser update.
+Run `./box update`: it pulls the repository, rebuilds, and restarts. The new image starts on the same volume, so sign-ins and identity carry over; only the Chromium version changes, like a normal browser update.
 
 ## Rules for Claude in the box
 
@@ -90,4 +87,4 @@ Pull the repository and run `docker compose up -d --build`. The new image starts
 
 ## Another box for another repository
 
-Each box is its own `.env`: a new `BOX_NAME`, token, password, tunnel and hostname, and `BOX_LOCAL_PORT` if two run on one computer. Copy `infra/browser-box` into the other repository, or point a second checkout's `.env` at a new name. Save that box's token only in the Claude environment for that repository, so each environment reaches only its own box. Boxes on one computer share its home address, which is normal for several browsers in one household.
+Copy `infra/browser-box` into the other repository. Before the first `./box setup` there, copy `.env.example` to `.env` and set a new `BOX_NAME`, and a new `BOX_LOCAL_PORT` if two boxes run on one computer. Setup then makes that box its own token, password, volume, tunnel, and address. The Cloudflare sign-in is shared by every box on the computer, so it is asked for only once. Save that box's token only in the Claude environment for that repository, so each environment reaches only its own box. Boxes on one computer share its home address, which is normal for several browsers in one household.

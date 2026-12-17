@@ -1,8 +1,8 @@
-# Runs the browser box and its Cloudflare Tunnel on one computer.
-# Settings and secrets come from .env next to this file (copy .env.example).
-# See README.md.
+# Runs the browser box, and its Cloudflare Tunnel when one is set up.
+# Use ./box rather than calling this directly; it writes .env and the
+# tunnel files this reads. See README.md.
 
-name: ${BOX_NAME:?set BOX_NAME in .env}
+name: ${BOX_NAME:?run ./box setup first}
 
 services:
   browser:
@@ -15,8 +15,8 @@ services:
       PUID: "1000"
       PGID: "1000"
       BOX_GUI_USER: ${BOX_GUI_USER:-box}
-      BOX_GUI_PASSWORD: ${BOX_GUI_PASSWORD:?set BOX_GUI_PASSWORD in .env}
-      BOX_AGENT_TOKEN: ${BOX_AGENT_TOKEN:?set BOX_AGENT_TOKEN in .env}
+      BOX_GUI_PASSWORD: ${BOX_GUI_PASSWORD:?run ./box setup first}
+      BOX_AGENT_TOKEN: ${BOX_AGENT_TOKEN:?run ./box setup first}
       BOX_AGENT_ACCESS: ${BOX_AGENT_ACCESS:-on}
     volumes:
       - profile:/config
@@ -24,18 +24,21 @@ services:
       # This computer only; everyone else comes in through the tunnel.
       - "127.0.0.1:${BOX_LOCAL_PORT:-8080}:8080"
 
+  # Started only when .env sets COMPOSE_PROFILES=tunnel (./box setup does).
   tunnel:
     image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
     restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    user: "${BOX_UID:-65532}:${BOX_GID:-65532}"
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - ./.cloudflared:/etc/cloudflared:ro
     depends_on:
       - browser
 
 volumes:
   # Holds the browser profile, so it is the box's identity to Google.
-  # External, so no compose command can delete it; created once in setup.
+  # External, so no compose command can delete it; ./box setup creates it.
   profile:
     external: true
     name: ${BOX_NAME}-profile

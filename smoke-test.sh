@@ -57,10 +57,10 @@ pass "agent endpoint refuses missing and wrong tokens"
 
 for _ in $(seq 1 30); do
   OUT="$(mcp_tabs || true)"
-  echo "${OUT}" | grep -q '(current)' && break
+  grep -q '(current)' <<<"${OUT}" && break
   sleep 2
 done
-echo "${OUT}" | grep -q '(current)' || fail "Playwright MCP could not list Chromium's tabs: ${OUT}"
+grep -q '(current)' <<<"${OUT}" || fail "Playwright MCP could not list Chromium's tabs: ${OUT}"
 pass "Claude's endpoint sees Chromium's open tab"
 
 docker restart "${NAME}" >/dev/null
@@ -69,7 +69,7 @@ LOG="$(curl -s -H "Authorization: Bearer ${TOKEN}" "${URL}/box/boot-log")"
 echo "${LOG}"
 [ "$(echo "${LOG}" | grep -c volume_created=)" -ge 2 ] || fail "boot log did not survive the restart"
 [ "$(echo "${LOG}" | sed -n 's/.*volume_created=\([^ ]*\).*/\1/p' | sort -u | wc -l)" = 1 ] || fail "volume_created changed across restart"
-echo "${LOG}" | tail -1 | grep -q 'profile_present=yes' || fail "browser profile missing after restart"
+grep -q 'profile_present=yes' <<<"$(tail -1 <<<"${LOG}")" || fail "browser profile missing after restart"
 pass "restart keeps the volume, boot log, and browser profile"
 
 if sudo grep -rqs "${TOKEN}" "${DATA}" 2>/dev/null || grep -rqs "${TOKEN}" "${DATA}" 2>/dev/null; then
