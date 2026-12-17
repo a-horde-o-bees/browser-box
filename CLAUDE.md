@@ -1,13 +1,13 @@
 # Browser Box — Project Map
 
-A Docker-hosted Chromium with a web desktop for people and Playwright MCP for Claude, run on a home computer and reached through a Cloudflare Tunnel. One box per set of accounts; each Claude environment holds only its own box's login.
+A Docker-hosted Chromium with a web desktop for people and Playwright MCP for AI agents such as Claude Code, run on a home computer and reached through a Cloudflare Tunnel. One box per set of accounts; each agent or Claude environment holds only its own box's MCP login.
 
 ## Paths
 
-- `README.md` — what the box is, install and setup, commands, where secrets live, recovery, keeping Google's device checks quiet, pilot checklist, rules for Claude's use of a box
-- `box` — the script people run: setup (asks the box name and Cloudflare domain, shows the address, writes `agent-handoff.md` for the agent that will use the box), start and stop, status, Claude access switch, login and tunnel replacement, updates
+- `README.md` — what the box is, install and setup, commands, where secrets live, recovery, keeping Google's device checks quiet, pilot checklist, rules for an agent's use of a box
+- `box` — the script people run: setup (asks the box name and Cloudflare domain, shows the address, writes `agent-handoff.md` for the agent that will use the box), start and stop, status, agent access switch, login and tunnel replacement, updates
 - `Dockerfile`, `compose.yaml`, `.env.example` — the image, the containers and volumes, and the settings template
-- `root/` — files copied into the image: Chromium launcher, Claude access switch (`box-agent`), helper for the `/box/agent` page and `hand_to_person` tool, Caddy front door, startup scripts, services
+- `root/` — files copied into the image: Chromium launcher, agent access switch (`box-agent`), helper for the `/box/agent` page and `hand_to_person` tool, Caddy front door, startup scripts, services
 - `smoke-test.sh` — throwaway-container checks run by CI
 - `.github/workflows/test.yml` — packages the box, tests the unpacked package, publishes it on `main`
 

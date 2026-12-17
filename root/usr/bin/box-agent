@@ -1,5 +1,5 @@
 #!/bin/bash
-# Turns Claude's access to the browser on or off, or says which it is.
+# Turns agent access to the browser on or off, or says which it is.
 #   box-agent on | off | status
 # Used by ./box agent and by the switch page at /box/agent.
 #
@@ -20,7 +20,7 @@ case "${1:-status}" in
 esac
 
 if [ "$(current)" = "$1" ]; then
-  echo "Claude's access is already $1."
+  echo "Agent access is already $1."
   exit 0
 fi
 
@@ -37,4 +37,4 @@ for pid in $(pgrep -x chromium || true); do
   fi
 done
 
-echo "Claude's access is $1. The browser restarts and reopens its tabs."
+echo "Agent access is $1. The browser restarts and reopens its tabs."

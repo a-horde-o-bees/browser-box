@@ -1,6 +1,6 @@
 # Packages the browser box as browser-box.tar.gz, unpacks it outside the
 # checkout, and tests that copy: lint, a throwaway build with no accounts
-# checked for the logins, Claude's access to Chromium, restart persistence,
+# checked for the logins, agent access to Chromium, restart persistence,
 # and no password on the volume; then ./box run the way a person would,
 # local-only.
 #
@@ -39,7 +39,7 @@ jobs:
         run: mkdir -p "${RUNNER_TEMP}/unpacked" && tar -xzf dist/browser-box.tar.gz -C "${RUNNER_TEMP}/unpacked"
 
       - name: Lint the scripts
-        run: cd "${RUNNER_TEMP}/unpacked/browser-box" && shellcheck box smoke-test.sh
+        run: cd "${RUNNER_TEMP}/unpacked/browser-box" && bash -n box && bash -n smoke-test.sh && shellcheck box smoke-test.sh
 
       - name: Build a test copy
         run: cd "${RUNNER_TEMP}/unpacked/browser-box" && docker build --pull -t browser-box:test .
@@ -55,9 +55,9 @@ jobs:
           grep -q 'http://localhost:8080/mcp' agent-handoff.md && ! grep -q '@[A-Z]' agent-handoff.md
           ./box status
           ./box agent off
-          ./box status | grep -q 'Claude access: *off'
+          ./box status | grep -q 'Agent access: *off'
           ./box agent on
-          ./box status | grep -q 'Claude access: *on'
+          ./box status | grep -q 'Agent access: *on'
           ./box new-secrets mcp
           ./box update "${GITHUB_WORKSPACE}/dist/browser-box.tar.gz"
           ./box down
