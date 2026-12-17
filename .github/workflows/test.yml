@@ -52,6 +52,7 @@ jobs:
           cd "${RUNNER_TEMP}/unpacked/browser-box"
           ./box setup --local-only
           grep -q '^BOX_GUI_HASH=.' .env && grep -q '^BOX_MCP_HASH=.' .env
+          grep -q 'http://localhost:8080/mcp' agent-handoff.md && ! grep -q '@[A-Z]' agent-handoff.md
           ./box status
           ./box agent off
           ./box status | grep -q 'Claude access: *off'

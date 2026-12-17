@@ -5,7 +5,7 @@ A Docker-hosted Chromium with a web desktop for people and Playwright MCP for Cl
 ## Paths
 
 - `README.md` — what the box is, install and setup, commands, where secrets live, recovery, keeping Google's device checks quiet, pilot checklist, rules for Claude's use of a box
-- `box` — the script people run: setup (asks the box name and Cloudflare domain, shows the address), start and stop, status, Claude access switch, login and tunnel replacement, updates
+- `box` — the script people run: setup (asks the box name and Cloudflare domain, shows the address, writes `agent-handoff.md` for the agent that will use the box), start and stop, status, Claude access switch, login and tunnel replacement, updates
 - `Dockerfile`, `compose.yaml`, `.env.example` — the image, the containers and volumes, and the settings template
 - `root/` — files copied into the image: Chromium launcher, Claude access switch (`box-agent`), helper for the `/box/agent` page and `hand_to_person` tool, Caddy front door, startup scripts, services
 - `smoke-test.sh` — throwaway-container checks run by CI
