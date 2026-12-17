@@ -493,6 +493,12 @@ Never ask for the password in a chat, and never write it into a file in a reposi
 
 @LOGIN@
 
+With an environment variable, the agent can read the password, so a web page that tricks the agent could try to get it out; a leaked password would let someone use the box after the session ends. To limit that:
+
+- Use the agent's own secret store if it has one. Otherwise have the variable filled from the owner's password manager when the agent starts (for example 1Password's `op run`), not saved in a file.
+- The owner can leave agent access off at `@BASE@/box/agent` while no agent needs the box; a leaked password then reaches nothing.
+- If a leak is suspected, the owner runs `./box new-secrets mcp`, which replaces the password at once.
+
 For Claude Code, the repository's `.mcp.json`:
 
 ```json
