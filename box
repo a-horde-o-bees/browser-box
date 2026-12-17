@@ -169,7 +169,7 @@ choose_name() {
     if [ -n "${old}" ]; then
       printf '    Name for this box [%s]: ' "${old}"
     else
-      printf '    Name for this box, such as nkcc (lowercase letters, digits, dashes): '
+      printf '    Name for this box (lowercase letters, digits, dashes): '
     fi
     read -r answer
     answer="$(printf '%s' "${answer}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
