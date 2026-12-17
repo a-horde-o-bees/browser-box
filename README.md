@@ -43,17 +43,19 @@ Google locks or challenges accounts that seem to sign in from new devices or pla
 | `root/custom-cont-init.d/10-box-secrets` | Moves the secrets into root-only files in memory so the desktop session and Chromium never receive them |
 | `root/custom-cont-init.d/50-box-identity-log` | Appends the per-start identity line |
 | `root/custom-services.d/` | Runs Caddy and Playwright MCP |
+| `box-release` | Only in the download: where and when the package was made, for `./box update` and `./box status` |
 | `smoke-test.sh` | Runs a throwaway copy of an image and checks the gates, Claude's access to Chromium, restart persistence, and that no secret lands on the volume |
-| `../../.github/workflows/browser-box.yml` | Runs the smoke test on pull requests that change the recipe |
+| `../../.github/workflows/browser-box.yml` | Packages the recipe, tests the unpacked package on pull requests, and publishes it to the `browser-box` release on `main` |
 
 ## Setup
 
 1. **Docker.** Install Docker Desktop (Mac or Windows) or Docker Engine (Linux) on the computer that will host the box, and start it. Give Docker at least 4 GB of memory. On Windows, run the steps below in a WSL (Ubuntu) terminal with Docker Desktop's WSL integration on.
-2. **The repository.** Clone it on that computer.
-3. **Run the setup:**
+2. **The recipe.** Download [browser-box.tar.gz](https://github.com/a-horde-o-bees/no-kill-cat-collective/releases/download/browser-box/browser-box.tar.gz) while signed in to GitHub with access to this repository, and unpack it (double-click on a Mac, or `tar -xzf browser-box.tar.gz`). It unpacks to a `browser-box` folder that needs nothing else from the repository. Cloning the repository and using `infra/browser-box` works the same.
+   - **Where:** any folder in your home folder, for good. That folder will hold the box's secrets (`.env`) and tunnel credentials (`.cloudflared/`), so keep it out of iCloud Drive, OneDrive, Dropbox, and other synced folders. Moving the folder later is fine as long as everything in it moves together. On Windows, put it in the WSL home folder (`~`), not under `/mnt/c`.
+3. **Run the setup** in that folder:
 
    ```bash
-   cd infra/browser-box && ./box setup
+   cd browser-box && ./box setup
    ```
 
    It asks for the address, such as `nkcc-browser.ahordeobees.com` (any name under a domain in your Cloudflare account). The first time on a computer, it shows a Cloudflare link: open it, sign in, pick the domain, and authorize. Then it does the rest on its own: generates the desktop password and agent token, creates the profile volume, creates the tunnel and its DNS record, builds, and starts the box. The first build takes a few minutes.
@@ -71,7 +73,7 @@ Google locks or challenges accounts that seem to sign in from new devices or pla
 
 ## Updating
 
-Run `./box update`: it pulls the repository, rebuilds, and restarts. The new image starts on the same volume, so sign-ins and identity carry over; only the Chromium version changes, like a normal browser update.
+Run `./box update`. In a clone it pulls the repository. In a downloaded copy it downloads the newest package if the [GitHub CLI](https://cli.github.com) is installed and signed in; otherwise it prints the download link, and you run `./box update path/to/browser-box.tar.gz`. Either way it replaces the recipe files, keeps `.env` and `.cloudflared/`, rebuilds, and restarts. `./box status` shows which recipe is running. The new image starts on the same volume, so sign-ins and identity carry over; only the Chromium version changes, like a normal browser update.
 
 ## Rules for Claude in the box
 
@@ -87,4 +89,4 @@ Run `./box update`: it pulls the repository, rebuilds, and restarts. The new ima
 
 ## Another box for another repository
 
-Copy `infra/browser-box` into the other repository. Before the first `./box setup` there, copy `.env.example` to `.env` and set a new `BOX_NAME`, and a new `BOX_LOCAL_PORT` if two boxes run on one computer. Setup then makes that box its own token, password, volume, tunnel, and address. The Cloudflare sign-in is shared by every box on the computer, so it is asked for only once. Save that box's token only in the Claude environment for that repository, so each environment reaches only its own box. Boxes on one computer share its home address, which is normal for several browsers in one household.
+Download the package again into a second folder, or copy `infra/browser-box` into the other repository. Before the first `./box setup` there, copy `.env.example` to `.env` and set a new `BOX_NAME`, and a new `BOX_LOCAL_PORT` if two boxes run on one computer. Setup then makes that box its own token, password, volume, tunnel, and address. The Cloudflare sign-in is shared by every box on the computer, so it is asked for only once. Save that box's token only in the Claude environment for that repository, so each environment reaches only its own box. Boxes on one computer share its home address, which is normal for several browsers in one household.

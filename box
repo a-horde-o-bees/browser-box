@@ -6,7 +6,8 @@
 #   ./box up | down              start | stop (the profile is kept)
 #   ./box status                 containers, local and public checks, last boot
 #   ./box agent on|off           Claude access (off while signing in to Google)
-#   ./box update                 pull the repository, rebuild, restart
+#   ./box update [FILE]          get the latest recipe (git pull, a download,
+#                                or a browser-box.tar.gz you give it), rebuild
 #   ./box secrets                show the desktop password and agent token
 #   ./box logs                   follow the box's logs
 #
@@ -236,6 +237,9 @@ cmd_status() {
   if [ "${host}" != none ]; then
     printf 'Public address:    %s\n' "$(curl -s -o /dev/null -w '%{http_code}' "https://${host}/" || echo unreachable) (401 = up)"
   fi
+  if [ -f "${DIR}/box-release" ]; then
+    printf 'Recipe:            %s, packaged %s\n' "$(release_get commit | cut -c1-7)" "$(release_get packaged)"
+  fi
   printf '\nLast boot:\n'
   curl -s -H "Authorization: Bearer ${token}" "http://127.0.0.1:${port}/box/boot-log" | tail -1
 }
@@ -252,10 +256,43 @@ cmd_agent() {
   info "Claude access is $1."
 }
 
+release_get() {
+  # Reads box-release, which the packaged download carries.
+  [ -f "${DIR}/box-release" ] || return 0
+  awk -F= -v k="$1" '$1==k { print substr($0, length(k) + 2) }' "${DIR}/box-release"
+}
+
+install_package() {
+  # Unpacks a browser-box.tar.gz over this folder. .env and .cloudflared are
+  # not in the package, so settings, secrets, and the tunnel stay.
+  local file="$1"
+  [ -f "${file}" ] || die "No such file: ${file}"
+  grep -qx 'browser-box/box' < <(tar -tzf "${file}") \
+    || die "${file} is not a browser box package."
+  tar -xzf "${file}" --strip-components=1 -C "${DIR}"
+  info "Unpacked $(release_get commit | cut -c1-7), packaged $(release_get packaged)."
+}
+
 cmd_update() {
+  local repo tmp
   need_env
   need_docker
-  git -C "${DIR}" pull --ff-only
+  if [ -n "${1:-}" ]; then
+    install_package "$1"
+  elif git -C "${DIR}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git -C "${DIR}" pull --ff-only
+  else
+    repo="$(release_get repo)"
+    [ -n "${repo}" ] || die "Cannot tell where this copy came from. Download browser-box.tar.gz again and run: ./box update path/to/browser-box.tar.gz"
+    if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+      tmp="$(mktemp -d)"
+      gh release download browser-box -R "${repo}" -p browser-box.tar.gz -D "${tmp}"
+      install_package "${tmp}/browser-box.tar.gz"
+      rm -rf "${tmp}"
+    else
+      die "Download https://github.com/${repo}/releases/download/browser-box/browser-box.tar.gz (signed in to GitHub), then run: ./box update path/to/browser-box.tar.gz"
+    fi
+  fi
   compose up -d --build
   wait_for_local || die "The box did not come back up. See ./box logs"
   info "Updated; same profile volume."
@@ -267,8 +304,8 @@ case "${1:-}" in
   down)    need_env; compose down; info "Stopped. The profile volume is kept." ;;
   status)  cmd_status ;;
   agent)   shift; cmd_agent "$@" ;;
-  update)  cmd_update ;;
+  update)  shift; cmd_update "$@" ;;
   secrets) show_secrets ;;
   logs)    need_env; compose logs -f --tail 100 ;;
-  *)       sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
-esac
+  *)       sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac; exit $?  # on this line: update may replace this file while it runs
