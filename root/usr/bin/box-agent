@@ -32,7 +32,7 @@ mv -f "${STATE}.new" "${STATE}"
 # close; wrapped-chromium sees the marker and starts it again.
 touch "${DIR}/relaunch-chromium"
 for pid in $(pgrep -x chromium || true); do
-  if ! tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null | grep -q -- '--type='; then
+  if ! tr '\0' ' ' 2>/dev/null < "/proc/${pid}/cmdline" | grep -q -- '--type='; then
     kill -TERM "${pid}" 2>/dev/null || true
   fi
 done

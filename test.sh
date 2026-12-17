@@ -89,9 +89,11 @@ grep -q '^BOX_GUI_HASH=.' .env && grep -q '^BOX_MCP_HASH=.' .env
 grep -q "http://localhost:${TEST_PORT}/mcp" agent-handoff.md && ! grep -q '@[A-Z]' agent-handoff.md
 ./box status
 ./box agent off
-./box status | grep -q 'Agent access: *off'
+# Captured first: grep -q stops reading early, and pipefail would then
+# count ./box status's broken pipe as a failure.
+STATUS="$(./box status)"; grep -q 'Agent access: *off' <<<"${STATUS}"
 ./box agent on
-./box status | grep -q 'Agent access: *on'
+STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
 ./box new-secrets mcp </dev/null
 ./box update "${PACKAGE}"
 ./box down
