@@ -37,6 +37,15 @@
 		reverse_proxy unix//run/box/helper.sock
 	}
 
+	# Agents (MCP login): files in and out of the folder the browser
+	# downloads to and uploads from.
+	handle /box/files* {
+		basic_auth {
+			mcp {$BOX_MCP_HASH}
+		}
+		reverse_proxy unix//run/box/helper.sock
+	}
+
 	# People: the switch for agent access, made for a phone.
 	handle /box/agent {
 		basic_auth {

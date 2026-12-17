@@ -1,0 +1,28 @@
+#!/bin/bash
+# Deletes old files the box keeps for agents, so they do not pile up in the
+# profile volume. Prints each file it deletes.
+#   box-clean DAYS           Playwright MCP's output (page snapshots,
+#                            screenshots, console logs) older than DAYS days;
+#                            the files folder is left alone
+#   box-clean --files DAYS   that, and the files folder too: downloads and
+#                            files moved in through /box/files
+# DAYS 0 deletes them all. Run daily by svc-box-cleanup, and by ./box clean.
+set -euo pipefail
+
+OUTPUT=/config/box/mcp-output
+FILES="${OUTPUT}/files"
+
+all=0
+if [ "${1:-}" = --files ]; then all=1; shift; fi
+days="${1:-}"
+case "${days}" in
+  ''|*[!0-9]*) echo "usage: box-clean [--files] DAYS" >&2; exit 2 ;;
+esac
+
+[ -d "${OUTPUT}" ] || exit 0
+
+keep=()
+if [ "${all}" = 0 ]; then keep=(! -path "${FILES}/*"); fi
+# Minutes, not -mtime, so that DAYS means DAYS whole days and 0 means all.
+find "${OUTPUT}" -type f -mmin "+$((days * 1440))" "${keep[@]}" -print -delete
+find "${OUTPUT}" -mindepth 1 -type d -empty ! -path "${FILES}" -delete

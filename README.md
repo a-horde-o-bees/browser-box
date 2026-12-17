@@ -13,13 +13,14 @@ your browser ──localhost:8080──┐
                                ├─ Caddy ─┬─ web desktop (desktop login) ────── Chromium ── volume: profile, sign-ins
 AI agent ─────── Cloudflare ───┘         ├─ /box/agent (desktop login): agent access on/off ────┤
                  Tunnel                  ├─ /mcp (MCP login) ─ Playwright MCP ──────────────────┤
-                                         └─ /box/mcp (MCP login) ─ hand_to_person ──────────────┘
+                                         ├─ /box/mcp (MCP login) ─ hand_to_person ──────────────┤
+                                         └─ /box/files (MCP login) ─ files folder ──────────────┘
 ```
 
 - **The computer** runs two containers: the box, and `cloudflared`, which connects out to Cloudflare. No router changes or open ports. `./box setup --local-only` leaves the tunnel out, for a box used only on that computer.
 - **The address** is one name on a domain in your Cloudflare account, `browserbox-<box name>.<domain>`, such as `browserbox-work.example.com`. Setup adds only that one DNS record; nothing else on the domain changes.
 - **You** open `http://localhost:8080` on that computer, or the box's address from anywhere, phones included.
-- **An agent** reaches `https://<address>/mcp` to drive the browser and `https://<address>/box/mcp` to hand a page to a person, with the MCP login. In Claude Code on the web, the environment holds that login as a network secret for the address; other agents send it as a header. An agent without it is refused.
+- **An agent** reaches `https://<address>/mcp` to drive the browser, `https://<address>/box/mcp` to hand a page to a person, and `https://<address>/box/files` to move files in and out, with the MCP login. In Claude Code on the web, the environment holds that login as a network secret for the address; other agents send it as a header. An agent without it is refused.
 - **Availability:** whenever that computer is on and Docker is running. When it is off or asleep, the agent's browser tools fail to connect; nothing else breaks.
 
 ## What you need
@@ -126,6 +127,18 @@ The agent does not get past CAPTCHAs, sign-ins, "verify it's you" checks, or fin
 
 If Google signs the box out, turn agent access off at `https://<address>/box/agent` before signing back in, then on again.
 
+## Files
+
+The box keeps one folder for files, `/config/box/mcp-output/files` in its volume:
+
+- **Downloads** land there, whether you or an agent download them. Chromium's policy sets it as the download folder.
+- **Uploads:** the Playwright tools' `browser_file_upload` reads only inside `/config/box/mcp-output`, so an agent can upload anything in this folder to a website, such as a downloaded PDF into Google Drive.
+- **In and out:** `https://<address>/box/files`, with the MCP login, lets an agent list the folder, download or upload a file of up to 100 MB, and delete one. That is how files move between a cloud agent and the box. It answers 503 while agent access is off.
+
+Nothing else on the computer is reachable this way: one folder, plain file names only.
+
+The Playwright tools also write a page snapshot, screenshot, or console log to `/config/box/mcp-output` for many of their steps. The box deletes those after 14 days (set `BOX_KEEP_DAYS` in `.env` to change it). Files in the files folder are yours and stay until you delete them, or until `./box clean` deletes those older than 14 days (`./box clean 30` for 30). Downloads from before this change are in `/config/Downloads`; delete them in the web desktop's file manager or move them across.
+
 ## Commands
 
 | Command | What it does |
@@ -139,6 +152,7 @@ If Google signs the box out, turn agent access off at `https://<address>/box/age
 | `./box handoff` | Write `agent-handoff.md` again, for an agent to connect to and use the box |
 | `./box update [FILE]` | Newest recipe (or a downloaded `browser-box.tar.gz`), rebuild, restart |
 | `./box logs` | Follow the logs |
+| `./box clean [DAYS]` | Delete agent tool output and files-folder files (downloads) older than DAYS days, 14 if not given |
 
 ## Where the secrets are
 
@@ -220,7 +234,8 @@ The box gives these to the agent itself, as the instructions of its `browser-box
 - Anyone with the desktop login controls every account signed in to the box, and the desktop includes a terminal with root access inside the container. Treat that login as the keys to all of them.
 - Without Cloudflare Access (Install, step 5), the address is public and guarded only by the two logins. They are 40 random characters each, so guessing them is not a realistic attack; Access also keeps everyone else from reaching the login prompt at all.
 - The switch page accepts a change only from itself, so another website cannot use a remembered desktop login to flip it.
-- Chromium's debugging port listens only inside the container, and only while agent access is on. The helper behind `/box/agent` and `/box/mcp` listens on a private socket that the browser cannot reach.
+- Chromium's debugging port listens only inside the container, and only while agent access is on. The helper behind `/box/agent`, `/box/mcp`, and `/box/files` listens on a private socket that the browser cannot reach.
+- `/box/files` reaches one folder only: it takes a plain file name, refuses slashes and hidden names, and writes each upload under a hidden name before moving it into place. Anyone with the MCP login can read, replace, or delete what is in that folder, including your downloads, so leave nothing there that the agent should not see.
 
 ## Parts
 
@@ -231,12 +246,14 @@ The box gives these to the agent itself, as the instructions of its `browser-box
 | `compose.yaml` | The box and its tunnel; both volumes; local port bound to this computer only |
 | `.env.example` | Template for `.env`, which `./box setup` fills in and git ignores |
 | `root/usr/bin/wrapped-chromium` | Starts Chromium with the persistent profile; debugging port on 127.0.0.1 only while agent access is on; starts it again when the access switches |
-| `root/etc/chromium/policies/managed/browser-box.json` | Turns off Chromium's own sign-in (sync) and *Add profile*, which cannot work here or would hide accounts from the agent |
+| `root/etc/chromium/policies/managed/browser-box.json` | Turns off Chromium's own sign-in (sync) and *Add profile*, which cannot work here or would hide accounts from the agent; sets the download folder to the files folder |
 | `root/usr/bin/box-agent` | Turns agent access on or off (kept in the profile volume) and restarts Chromium to match |
-| `root/usr/local/lib/box/helper.js` | The switch page at `/box/agent` and the `hand_to_person` tool at `/box/mcp` |
-| `root/etc/caddy/Caddyfile` | Front door: `/mcp`, `/box/mcp`, and `/box/boot-log` need the MCP login, everything else the desktop login, each checked against its hash |
+| `root/usr/bin/box-clean` | Deletes agent tool output, and with `--files` files-folder files, older than a number of days |
+| `root/usr/local/lib/box/helper.js` | The switch page at `/box/agent`, the `hand_to_person` tool at `/box/mcp`, and the files folder at `/box/files` |
+| `root/etc/caddy/Caddyfile` | Front door: `/mcp`, `/box/mcp`, `/box/files`, and `/box/boot-log` need the MCP login, everything else the desktop login, each checked against its hash |
 | `root/custom-cont-init.d/50-box-identity-log` | Appends the per-start identity line |
-| `root/custom-services.d/` | Runs Caddy, Playwright MCP (only while agent access is on), and the helper |
-| `smoke-test.sh` | Runs a throwaway copy of an image and checks the logins, agent access to Chromium, the hand-over tool, the access switch, restart persistence, and that no password lands on the volume |
+| `root/custom-cont-init.d/60-box-files` | Makes the files folder before Chromium starts |
+| `root/custom-services.d/` | Runs Caddy, Playwright MCP (only while agent access is on), the helper, and the daily cleanup of agent tool output |
+| `smoke-test.sh` | Runs a throwaway copy of an image and checks the logins, agent access to Chromium, the hand-over tool, the files folder, the cleanup, the access switch, restart persistence, and that no password lands on the volume |
 | `box-release` | Only in the download: where and when it was packaged |
 | `.github/workflows/test.yml` | Packages the box, tests the unpacked package, and on `main` publishes it as the latest release |
