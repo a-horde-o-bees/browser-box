@@ -29,6 +29,22 @@
 		file_server
 	}
 
+	# Claude: the box's hand_to_person tool and its rules for using the box.
+	handle /box/mcp {
+		basic_auth {
+			claude {$BOX_AGENT_HASH}
+		}
+		reverse_proxy unix//run/box/helper.sock
+	}
+
+	# People: the switch for Claude's access, made for a phone.
+	handle /box/agent {
+		basic_auth {
+			{$BOX_GUI_USER} {$BOX_GUI_HASH}
+		}
+		reverse_proxy unix//run/box/helper.sock
+	}
+
 	# People: the web desktop.
 	handle {
 		basic_auth {

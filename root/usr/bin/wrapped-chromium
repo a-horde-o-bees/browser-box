@@ -2,35 +2,52 @@
 # Replaces the image's launcher. Differences from upstream:
 #  - profile pinned to /config/browser-profile (on the persistent volume)
 #  - reopens the last session's tabs on start
-#  - debugging port for Claude only when BOX_AGENT_ACCESS=on, bound to
-#    127.0.0.1 so only the local Playwright MCP service can reach it
+#  - debugging port for Claude only while Claude's access is on (box-agent
+#    keeps that in /config/box/agent-access), bound to 127.0.0.1 so only the
+#    box's own services can reach it
+#  - starts Chromium again when box-agent switches Claude's access, since the
+#    port can only be opened or closed when Chromium starts
 
 BIN=/usr/bin/chromium
 PROFILE_DIR=/config/browser-profile
+STATE=/config/box/agent-access
+RELAUNCH=/config/box/relaunch-chromium
 
-# Clear stale lock files left by an unclean stop.
-if ! pgrep -x chromium > /dev/null; then
-  rm -f "${PROFILE_DIR}"/Singleton*
-fi
-
+WAYLAND=()
 if [ "${PIXELFLUX_WAYLAND,,}" == "true" ]; then
-  WAYLAND="--ozone-platform=wayland"
+  WAYLAND=(--ozone-platform=wayland)
 fi
 
-AGENT_FLAGS=()
-if [ "${BOX_AGENT_ACCESS:-on}" == "on" ]; then
-  AGENT_FLAGS=(--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222)
-fi
+while true; do
+  # Clear stale lock files left by an unclean stop.
+  if ! pgrep -x chromium > /dev/null; then
+    rm -f "${PROFILE_DIR}"/Singleton*
+  fi
+  rm -f "${RELAUNCH}"
 
-${BIN} \
-  --no-sandbox \
-  --password-store=basic \
-  --simulate-outdated-no-au='Tue, 31 Dec 2099 23:59:59 GMT' \
-  --start-maximized \
-  --test-type \
-  --disable-dev-shm-usage \
-  --restore-last-session \
-  --user-data-dir="${PROFILE_DIR}" \
-  ${WAYLAND} \
-  "${AGENT_FLAGS[@]}" \
-  "$@" > /dev/null 2>&1
+  AGENT_FLAGS=()
+  if [ "$(cat "${STATE}" 2>/dev/null || echo on)" != "off" ]; then
+    AGENT_FLAGS=(--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222)
+  fi
+
+  ${BIN} \
+    --no-sandbox \
+    --password-store=basic \
+    --simulate-outdated-no-au='Tue, 31 Dec 2099 23:59:59 GMT' \
+    --start-maximized \
+    --test-type \
+    --disable-dev-shm-usage \
+    --restore-last-session \
+    --user-data-dir="${PROFILE_DIR}" \
+    "${WAYLAND[@]}" \
+    "${AGENT_FLAGS[@]}" \
+    "$@" > /dev/null 2>&1
+
+  # Closed by a person: stay closed. Closed by box-agent: start again once
+  # the old processes are gone.
+  [ -e "${RELAUNCH}" ] || break
+  for _ in $(seq 1 40); do
+    pgrep -x chromium > /dev/null || break
+    sleep 0.5
+  done
+done

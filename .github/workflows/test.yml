@@ -54,7 +54,9 @@ jobs:
           grep -q '^BOX_GUI_HASH=.' .env && grep -q '^BOX_AGENT_HASH=.' .env
           ./box status
           ./box agent off
+          ./box status | grep -q 'Claude access: *off'
           ./box agent on
+          ./box status | grep -q 'Claude access: *on'
           ./box new-secrets claude
           ./box update "${GITHUB_WORKSPACE}/dist/browser-box.tar.gz"
           ./box down

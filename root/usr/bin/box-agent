@@ -1,0 +1,40 @@
+#!/bin/bash
+# Turns Claude's access to the browser on or off, or says which it is.
+#   box-agent on | off | status
+# Used by ./box agent and by the switch page at /box/agent.
+#
+# Off closes Chromium's debugging port and stops Playwright MCP: Google has
+# refused sign-ins from a browser with that port open. Chromium is started
+# again to open or close the port, and reopens its tabs.
+set -euo pipefail
+
+DIR=/config/box
+STATE="${DIR}/agent-access"
+
+current() { cat "${STATE}" 2>/dev/null || echo on; }
+
+case "${1:-status}" in
+  status) current; exit 0 ;;
+  on|off) ;;
+  *) echo "usage: box-agent on|off|status" >&2; exit 2 ;;
+esac
+
+if [ "$(current)" = "$1" ]; then
+  echo "Claude's access is already $1."
+  exit 0
+fi
+
+mkdir -p "${DIR}"
+printf '%s\n' "$1" > "${STATE}.new"
+mv -f "${STATE}.new" "${STATE}"
+
+# Ask Chromium's main process (not its helpers, which carry --type=) to
+# close; wrapped-chromium sees the marker and starts it again.
+touch "${DIR}/relaunch-chromium"
+for pid in $(pgrep -x chromium || true); do
+  if ! tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null | grep -q -- '--type='; then
+    kill -TERM "${pid}" 2>/dev/null || true
+  fi
+done
+
+echo "Claude's access is $1. The browser restarts and reopens its tabs."

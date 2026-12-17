@@ -32,9 +32,10 @@ RUN \
   rm -f "/tmp/${TARBALL}" && \
   caddy version
 
-# Our Chromium launcher, startup scripts, and the Caddy + MCP services.
+# Our Chromium launcher, the access switch, startup scripts, and the
+# Caddy, MCP, and helper services.
 COPY root/ /
-RUN chmod 755 /usr/bin/wrapped-chromium /custom-cont-init.d/* /custom-services.d/*
+RUN chmod 755 /usr/bin/wrapped-chromium /usr/bin/box-agent /custom-cont-init.d/* /custom-services.d/*
 
 # Only Caddy is exposed. It guards the web desktop and Claude's endpoint,
 # each with its own login. Chromium's debugging port never leaves the box.

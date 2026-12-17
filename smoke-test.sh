@@ -3,6 +3,11 @@
 #  - the front door refuses requests without the right login,
 #  - the web desktop answers with its login, checked against a hash,
 #  - Claude's endpoint reaches the running Chromium (lists its open tab),
+#  - the hand_to_person tool needs Claude's login, brings a tab forward,
+#    and returns the box's link,
+#  - the switch page needs the desktop login, refuses forms from other
+#    sites, and turns Claude's access off (debugging port closed, Playwright
+#    MCP stopped, Chromium back up) and on again,
 #  - a restart on the same volume keeps the profile and the boot log,
 #  - no password is written to the volume.
 # Usage: smoke-test.sh <image>
@@ -69,6 +74,47 @@ for _ in $(seq 1 30); do
 done
 grep -q '(current)' <<<"${OUT}" || fail "Playwright MCP could not list Chromium's tabs: ${OUT}"
 pass "Claude's endpoint sees Chromium's open tab"
+
+# hand_to_person: Claude's login only; brings the named tab forward.
+[ "$(code -X POST "${URL}/box/mcp")" = 401 ] || fail "hand_to_person reachable without a login"
+[ "$(code -u "box:${PASS}" -X POST "${URL}/box/mcp")" = 401 ] || fail "hand_to_person accepts the desktop login"
+docker exec "${NAME}" curl -fs -X PUT "http://127.0.0.1:9222/json/new?about:blank%23smoke-tab" >/dev/null \
+  || fail "could not open a test tab"
+OUT="$(curl -s "${H[@]}" -X POST "${URL}/box/mcp" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hand_to_person","arguments":{"reason":"smoke test","url":"smoke-tab"}}}')"
+grep -q 'http://localhost:8080/' <<<"${OUT}" || fail "hand_to_person gave no link: ${OUT}"
+grep -q 'is now in front' <<<"${OUT}" || fail "hand_to_person did not bring the tab forward: ${OUT}"
+pass "hand_to_person needs Claude's login, brings the tab forward, and gives the link"
+
+# The switch page: desktop login only, same-site forms only.
+[ "$(code "${URL}/box/agent")" = 401 ] || fail "switch page reachable without a login"
+[ "$(code -u "claude:${TOKEN}" "${URL}/box/agent")" = 401 ] || fail "switch page accepts Claude's login"
+curl -s -u "box:${PASS}" "${URL}/box/agent" | grep -q "Claude's access is on" || fail "switch page does not show access on"
+[ "$(code -u "box:${PASS}" -X POST -H 'Origin: https://elsewhere.example' -d access=off "${URL}/box/agent")" = 403 ] \
+  || fail "switch page accepts a form from another site"
+pass "switch page needs the desktop login and refuses forms from other sites"
+
+debug_port_open() { docker exec "${NAME}" curl -fs --max-time 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1; }
+[ "$(code -u "box:${PASS}" -X POST -H "Origin: ${URL}" -d access=off "${URL}/box/agent")" = 303 ] \
+  || fail "switch page did not take the switch"
+OFF=0
+for _ in $(seq 1 30); do
+  if ! debug_port_open && [ "$(code "${H[@]}" -X POST -d '{}' "${URL}/mcp")" = 502 ] \
+     && docker exec "${NAME}" pgrep -x chromium >/dev/null; then OFF=1; break; fi
+  sleep 2
+done
+[ "${OFF}" = 1 ] || fail "turning access off did not close the port, stop Playwright MCP, and bring Chromium back"
+curl -s -u "box:${PASS}" "${URL}/box/agent" | grep -q "Claude's access is off" || fail "switch page does not show access off"
+pass "access off: debugging port closed, Playwright MCP stopped, Chromium running"
+
+docker exec -u abc "${NAME}" box-agent on >/dev/null
+for _ in $(seq 1 30); do
+  OUT="$(mcp_tabs || true)"
+  grep -q '(current)' <<<"${OUT}" && break
+  sleep 2
+done
+grep -q '(current)' <<<"${OUT}" || fail "Claude's access did not come back on: ${OUT}"
+pass "access on again: Claude's endpoint sees Chromium's tabs"
 
 docker restart "${NAME}" >/dev/null
 for _ in $(seq 1 90); do [ "$(code -u "box:${PASS}" "${URL}/")" = 200 ] && break; sleep 2; done
