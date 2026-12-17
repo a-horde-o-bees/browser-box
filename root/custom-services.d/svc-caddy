@@ -2,8 +2,8 @@
 # Front door on :8080. Refuses to start without both login hashes, so the
 # box is never reachable without a login.
 
-if [ -z "${BOX_GUI_HASH:-}" ] || [ -z "${BOX_AGENT_HASH:-}" ]; then
-  echo "[box] BOX_GUI_HASH and BOX_AGENT_HASH must be set (./box setup does this); not starting Caddy." >&2
+if [ -z "${BOX_GUI_HASH:-}" ] || [ -z "${BOX_MCP_HASH:-}" ]; then
+  echo "[box] BOX_GUI_HASH and BOX_MCP_HASH must be set (./box setup does this); not starting Caddy." >&2
   exec sleep infinity
 fi
 

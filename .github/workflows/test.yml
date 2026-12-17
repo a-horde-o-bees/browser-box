@@ -51,13 +51,13 @@ jobs:
         run: |
           cd "${RUNNER_TEMP}/unpacked/browser-box"
           ./box setup --local-only
-          grep -q '^BOX_GUI_HASH=.' .env && grep -q '^BOX_AGENT_HASH=.' .env
+          grep -q '^BOX_GUI_HASH=.' .env && grep -q '^BOX_MCP_HASH=.' .env
           ./box status
           ./box agent off
           ./box status | grep -q 'Claude access: *off'
           ./box agent on
           ./box status | grep -q 'Claude access: *on'
-          ./box new-secrets claude
+          ./box new-secrets mcp
           ./box update "${GITHUB_WORKSPACE}/dist/browser-box.tar.gz"
           ./box down
           docker volume rm browser-box-profile browser-box-tunnel

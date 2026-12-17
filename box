@@ -6,9 +6,9 @@
 #   ./box up | down               start | stop (the browser profile is kept)
 #   ./box status                  containers, local and public checks, last boot
 #   ./box agent on|off            Claude access (off while signing in to Google)
-#   ./box new-secrets [desktop|claude]
-#                                 replace a lost or leaked desktop password or
-#                                 Claude login (both if neither is named)
+#   ./box new-secrets [desktop|mcp]
+#                                 replace a lost or leaked desktop or MCP
+#                                 login (both if neither is named)
 #   ./box new-tunnel              replace the tunnel, same address
 #   ./box update [FILE]           get the latest recipe (git pull, a download,
 #                                 or a browser-box.tar.gz you give it), rebuild
@@ -242,57 +242,85 @@ hash_secret() {
   printf '%s\n' "$1" | docker run --rm -i --entrypoint caddy "$(image)" hash-password | base64 | tr -d '\n'
 }
 
-clipboard_copy() {
-  if command -v pbcopy >/dev/null 2>&1; then printf '%s' "$1" | pbcopy
-  elif command -v clip.exe >/dev/null 2>&1; then printf '%s' "$1" | clip.exe
-  elif command -v wl-copy >/dev/null 2>&1; then printf '%s' "$1" | wl-copy
-  elif command -v xclip >/dev/null 2>&1; then printf '%s' "$1" | xclip -selection clipboard
-  else return 1
-  fi
-}
-
-# Hands a new password to the person once, by clipboard when possible, and
-# leaves nothing in the terminal.
-reveal() {
-  local label="$1" user="$2" value="$3"
-  printf '\n    %s\n    Username: %s\n' "${label}" "${user}"
-  if clipboard_copy "${value}" 2>/dev/null; then
-    printf '    Password: copied to the clipboard.\n'
-    printf '    Paste it into your password manager, then press Enter. '
-    read -r _
-    clipboard_copy " " 2>/dev/null || true
-  else
-    printf '    Password: %s\n' "${value}"
-    printf '    Save it in your password manager, then press Enter to clear the screen. '
-    read -r _
-    printf '\033[2J\033[3J\033[H'
-  fi
-}
+# New logins made in this run, as "label|username|password", shown together
+# once by show_logins. Only their hashes are written anywhere by default.
+NEW_LOGINS=()
 
 new_secret() {
-  # $1: desktop | claude
+  # $1: desktop | mcp
   local value
   value="$(random_alnum 40)"
   if [ "$1" = desktop ]; then
     env_set BOX_GUI_HASH "$(hash_secret "${value}")"
+    NEW_LOGINS+=("Desktop login, for you in a browser|$(env_get BOX_GUI_USER)|${value}")
   else
-    env_set BOX_AGENT_HASH "$(hash_secret "${value}")"
-  fi
-  if ! interactive; then
-    info "New $1 login made but not shown (no terminal). Run ./box new-secrets $1 in a terminal to get one you can use."
-    return 0
-  fi
-  if [ "$1" = desktop ]; then
-    reveal "Desktop login for $(name)" "$(env_get BOX_GUI_USER)" "${value}"
-  else
-    reveal "Claude's login for $(name), for the Claude environment's network secret" claude "${value}"
+    env_set BOX_MCP_HASH "$(hash_secret "${value}")"
+    NEW_LOGINS+=("MCP login, for Claude as the environment's network secret|mcp|${value}")
   fi
 }
 
+# Shows this run's new logins, and offers to save them to a text file
+# outside this folder. Without a terminal they are not shown.
+show_logins() {
+  local entry label user value answer file dir here
+  [ "${#NEW_LOGINS[@]}" -gt 0 ] || return 0
+  if ! interactive; then
+    info "New login made but not shown (no terminal). Run ./box new-secrets in a terminal to get one you can use."
+    return 0
+  fi
+  printf '\n    Save these in your password manager. They are shown only now: this\n'
+  printf '    computer keeps only one-way hashes of them.\n'
+  for entry in "${NEW_LOGINS[@]}"; do
+    IFS='|' read -r label user value <<<"${entry}"
+    printf '\n    %s\n      Username: %s\n      Password: %s\n' "${label}" "${user}" "${value}"
+  done
+
+  here="$(pwd -P)"
+  while true; do
+    printf '\n    Also save them to a text file? Press Enter to skip, type y for\n'
+    printf '    ~/browserbox-%s-logins.txt, or type another path outside this folder: ' "$(name)"
+    read -r answer
+    case "${answer}" in
+      ""|n|N|no|No) return 0 ;;
+      y|Y|yes|Yes) file="${HOME}/browserbox-$(name)-logins.txt" ;;
+      \~/*) file="${HOME}/${answer#\~/}" ;;
+      *) file="${answer}" ;;
+    esac
+    if ! dir="$(cd "$(dirname "${file}")" 2>/dev/null && pwd -P)"; then
+      info "The folder $(dirname "${file}") does not exist."
+      continue
+    fi
+    file="${dir}/$(basename "${file}")"
+    case "${file}/" in
+      "${here}/"*) info "Choose a place outside this folder, so the logins never travel with it."; continue ;;
+    esac
+    if [ -d "${file}" ]; then info "${file} is a folder. Type a file name."; continue; fi
+    if ! (
+      umask 077
+      {
+        printf 'Browser box %s, logins made %s\n' "$(name)" "$(date '+%Y-%m-%d %H:%M')"
+        for entry in "${NEW_LOGINS[@]}"; do
+          IFS='|' read -r label user value <<<"${entry}"
+          printf '\n%s\n  Username: %s\n  Password: %s\n' "${label}" "${user}" "${value}"
+        done
+        printf '\n'
+      } >> "${file}"
+    ); then
+      info "Could not write ${file}."
+      continue
+    fi
+    info "Added to ${file}. Anyone who can read that file can use these logins."
+    return 0
+  done
+}
+
 setup_secrets() {
-  say "Logins (this computer keeps only one-way hashes of them)"
-  if [ -z "$(env_get BOX_GUI_HASH)" ]; then new_secret desktop; else info "Desktop login: kept"; fi
-  if [ -z "$(env_get BOX_AGENT_HASH)" ]; then new_secret claude; else info "Claude's login: kept"; fi
+  say "Logins"
+  if [ -z "$(env_get BOX_GUI_HASH)" ]; then new_secret desktop
+  else info "Desktop login: kept (lost it? ./box new-secrets desktop)"; fi
+  if [ -z "$(env_get BOX_MCP_HASH)" ]; then new_secret mcp
+  else info "MCP login: kept (lost it? ./box new-secrets mcp)"; fi
+  show_logins
 }
 
 # --- Cloudflare Tunnel ------------------------------------------------------
@@ -404,7 +432,7 @@ summary() {
   if [ "${host}" != none ]; then
     printf '\n    To connect Claude: in a Claude session for the repository this box\n'
     printf '    serves, say "the browser box is up at %s". Claude will ask you to\n' "${host}"
-    printf '    save its login (username claude) in a secure form, never in the chat.\n'
+    printf '    save the MCP login (username mcp) in a secure form, never in the chat.\n'
     printf '    Claude'"'"'s two servers: %s/mcp and %s/box/mcp\n' "${base}" "${base}"
   fi
 }
@@ -427,15 +455,16 @@ cmd_new_secrets() {
   local which="${1:-both}"
   need_env; need_docker; need_image
   case "${which}" in
-    desktop|claude) new_secret "${which}" ;;
-    both) new_secret desktop; new_secret claude ;;
-    *) die "Usage: ./box new-secrets [desktop|claude]" ;;
+    desktop|mcp) new_secret "${which}" ;;
+    both) new_secret desktop; new_secret mcp ;;
+    *) die "Usage: ./box new-secrets [desktop|mcp]" ;;
   esac
+  show_logins
   compose up -d --force-recreate browser
   wait_for_local || die "The box did not come back up. See ./box logs"
   info "The old login no longer works. The browser and its sign-ins are unchanged."
   if [ "${which}" != desktop ]; then
-    info "Update the box's network secret in the Claude environment with Claude's new login."
+    info "Update the box's network secret in the Claude environment with the new MCP login."
   fi
 }
 
