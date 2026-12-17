@@ -1,0 +1,16 @@
+#!/usr/bin/with-contenv bash
+# Once at start and then daily: deletes Playwright MCP's output (page
+# snapshots, screenshots, console logs) older than BOX_KEEP_DAYS days, 14
+# unless .env says otherwise. The files folder is left to ./box clean, since
+# people's downloads land there too.
+
+DAYS="${BOX_KEEP_DAYS:-14}"
+case "${DAYS}" in
+  ''|*[!0-9]*) echo "[box] BOX_KEEP_DAYS is not a number of days; using 14." >&2; DAYS=14 ;;
+esac
+
+while true; do
+  n="$(s6-setuidgid abc box-clean "${DAYS}" | wc -l)"
+  echo "[box] Deleted ${n} files of agent tool output older than ${DAYS} days."
+  sleep 86400
+done

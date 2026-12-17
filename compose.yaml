@@ -21,6 +21,8 @@ services:
       # For the links the box hands to people.
       BOX_HOSTNAME: ${BOX_HOSTNAME:-none}
       BOX_LOCAL_PORT: ${BOX_LOCAL_PORT:-8080}
+      # Days to keep agent tool output before the daily cleanup deletes it.
+      BOX_KEEP_DAYS: ${BOX_KEEP_DAYS:-14}
     volumes:
       - profile:/config
     ports:

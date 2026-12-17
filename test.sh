@@ -58,12 +58,12 @@ tar -xzf "${PACKAGE}" -C "${WORK}"
 cd "${UNPACKED}"
 
 step "Lint"
-for f in box smoke-test.sh root/usr/bin/box-agent root/usr/bin/wrapped-chromium \
+for f in box smoke-test.sh root/usr/bin/box-agent root/usr/bin/box-clean root/usr/bin/wrapped-chromium \
          root/custom-services.d/* root/custom-cont-init.d/*; do
   bash -n "${f}"
 done
 shellcheck box smoke-test.sh
-shellcheck -s bash root/usr/bin/box-agent root/usr/bin/wrapped-chromium \
+shellcheck -s bash root/usr/bin/box-agent root/usr/bin/box-clean root/usr/bin/wrapped-chromium \
   root/custom-services.d/* root/custom-cont-init.d/*
 node --check root/usr/local/lib/box/helper.js
 bash -n "${SELF}" && shellcheck "${SELF}"
@@ -94,6 +94,7 @@ grep -q "http://localhost:${TEST_PORT}/mcp" agent-handoff.md && ! grep -q '@[A-Z
 STATUS="$(./box status)"; grep -q 'Agent access: *off' <<<"${STATUS}"
 ./box agent on
 STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
+./box clean 14
 ./box new-secrets mcp </dev/null
 ./box update "${PACKAGE}"
 ./box down
