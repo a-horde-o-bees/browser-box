@@ -448,7 +448,9 @@ summary() {
   if grep -qi microsoft /proc/version 2>/dev/null; then
     printf '    To open the folder in Windows, run: explorer.exe .\n'
   fi
-}# Writes agent-handoff.md: everything an agent that has never heard of a
+}
+
+# Writes agent-handoff.md: everything an agent that has never heard of a
 # browser box needs to connect to this one and use it well. It holds no
 # password, so it can be pasted into a session or saved in a repository.
 write_handoff() {
