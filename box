@@ -80,7 +80,18 @@ need_env() {
 }
 
 need_image() {
-  docker image inspect "$(image)" >/dev/null 2>&1 || compose build browser
+  docker image inspect "$(image)" >/dev/null 2>&1 || build_image
+}
+
+# Docker sometimes loses track of its own saved build steps, and the build
+# then fails with errors such as "parent snapshot ... does not exist".
+# Emptying that cache fixes it, so say how.
+build_image() {
+  compose build browser && return 0
+  die "The build failed. If the error mentions a snapshot or the build cache,
+    empty Docker's build cache, then run this command again:
+      docker builder prune -af
+    That removes only Docker's saved build steps; volumes and sign-ins stay."
 }
 
 wait_for_local() {
@@ -444,7 +455,7 @@ cmd_setup() {
   setup_env
   setup_volumes
   say "Building (the first build takes a few minutes)"
-  compose build browser
+  build_image
   setup_secrets
   setup_tunnel
   start_box
@@ -545,7 +556,8 @@ cmd_update() {
     install_package "${tmp}/browser-box.tar.gz"
     rm -rf "${tmp}"
   fi
-  compose up -d --build
+  build_image
+  compose up -d
   wait_for_local || die "The box did not come back up. See ./box logs"
   info "Updated; same volumes."
 }
