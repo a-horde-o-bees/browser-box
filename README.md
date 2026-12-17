@@ -17,7 +17,7 @@ Claude session ─ Cloudflare ───┘         ├─ /box/agent (your login
 ```
 
 - **The computer** runs two containers: the box, and `cloudflared`, which connects out to Cloudflare. No router changes or open ports. `./box setup --local-only` leaves the tunnel out, for a box used only on that computer.
-- **The address** is one name on a domain in your Cloudflare account, `browserbox-<box name>.<domain>`, such as `browserbox-nkcc.example.com`. Setup adds only that one DNS record; nothing else on the domain changes.
+- **The address** is one name on a domain in your Cloudflare account, `browserbox-<box name>.<domain>`, such as `browserbox-work.example.com`. Setup adds only that one DNS record; nothing else on the domain changes.
 - **You** open `http://localhost:8080` on that computer, or the box's address from anywhere, phones included.
 - **Claude** reaches `https://<address>/mcp` to drive the browser and `https://<address>/box/mcp` to hand a page to a person. The Claude environment holds Claude's login as a network secret for that address, and the repository's `.mcp.json` names the address. Sessions in other environments have no login and are refused.
 - **Availability:** whenever that computer is on and Docker is running. When it is off or asleep, Claude's browser tools fail to connect; nothing else breaks.
@@ -79,13 +79,13 @@ Do these in order. Where a step differs by system, do only the part for yours.
    It asks two things and shows what they make:
 
    ```
-   Name for this box:        nkcc
+   Name for this box:        work
    Your Cloudflare domain:   example.com
-   Your box's address:       https://browserbox-nkcc.example.com
+   Your box's address:       https://browserbox-work.example.com
    ```
 
    - **The name** tells boxes apart: it names this box's containers, volumes, and tunnel, and goes into its address. Use lowercase letters, digits, and dashes.
-   - **The domain** is one already in your Cloudflare account. Press Enter to take the address shown, or type another one level below the domain; Cloudflare's free certificate does not cover deeper names such as `nkcc.browserbox.example.com`. Setup refuses an address that already has a DNS record, so it never takes over a site or app. Type `none` for a box used only on this computer.
+   - **The domain** is one already in your Cloudflare account. Press Enter to take the address shown, or type another one level below the domain; Cloudflare's free certificate does not cover deeper names such as `work.browserbox.example.com`. Setup refuses an address that already has a DNS record, so it never takes over a site or app. Type `none` for a box used only on this computer.
 
    Then it:
    - creates the box's two Docker volumes, one for the browser profile and one for the tunnel's credentials;
@@ -119,8 +119,8 @@ Do these in order. Where a step differs by system, do only the part for yours.
    ```json
    {
      "mcpServers": {
-       "browser-box": { "type": "http", "url": "https://browserbox-nkcc.example.com/mcp" },
-       "browser-box-person": { "type": "http", "url": "https://browserbox-nkcc.example.com/box/mcp" }
+       "browser-box": { "type": "http", "url": "https://browserbox-work.example.com/mcp" },
+       "browser-box-person": { "type": "http", "url": "https://browserbox-work.example.com/box/mcp" }
      }
    }
    ```
@@ -207,7 +207,7 @@ Google locks or challenges accounts that seem to sign in from new devices or pla
 
 ## Several boxes
 
-Each box is its own folder with its own name, volumes, logins, tunnel, and address, such as `browserbox-nkcc.example.com` and `browserbox-family.example.com`. Separate addresses also keep the boxes' web desktops apart in your browser. Give each a different `BOX_LOCAL_PORT` in `.env` if two run on one computer. Save each box's Claude login only in the Claude environment for its repository, so each environment reaches only its own box. Boxes on one computer share its home address, which is normal for several browsers in one household.
+Each box is its own folder with its own name, volumes, logins, tunnel, and address, such as `browserbox-work.example.com` and `browserbox-family.example.com`. Separate addresses also keep the boxes' web desktops apart in your browser. Give each a different `BOX_LOCAL_PORT` in `.env` if two run on one computer. Save each box's Claude login only in the Claude environment for its repository, so each environment reaches only its own box. Boxes on one computer share its home address, which is normal for several browsers in one household.
 
 ## Rules for Claude in a box
 
