@@ -99,7 +99,7 @@ STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
 # Google Workspace: an account, a made-up OAuth client left in the files
 # folder the way the box's browser would download it, and its approval page.
 ./box gws add one one@example.com
-printf '%s' '{"installed":{"client_id":"123-selftest.apps.googleusercontent.com","client_secret":"x","redirect_uris":["http://localhost"]}}' \
+printf '%s' '{"installed":{"client_id":"123-selftest.apps.googleusercontent.com","client_secret":"x","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}' \
   | docker compose --env-file .env exec -T browser sh -c 'cat > /config/box/mcp-output/files/client_secret_123-selftest.json'
 ./box gws client
 docker compose --env-file .env exec -T browser sh -c '! ls /config/box/mcp-output/files/client_secret_*' >/dev/null
