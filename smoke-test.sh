@@ -156,7 +156,7 @@ head -c 300000 /dev/urandom > "${WORK}/small"
 head -c 1100000 /dev/urandom > "${WORK}/big"
 ENC='smoke%20file%20(1).bin'
 [ "$(code "${M[@]}" --upload-file "${WORK}/small" "${F}/${ENC}")" = 201 ] || fail "upload refused"
-curl -fs "${M[@]}" "${F}" | grep -q '"path": "/config/box/mcp-output/files/smoke file (1).bin"' \
+grep -q '"path": "/config/box/mcp-output/files/smoke file (1).bin"' <<<"$(curl -fs "${M[@]}" "${F}")" \
   || fail "upload not listed with its path"
 curl -fs "${M[@]}" "${F}/${ENC}" | cmp -s - "${WORK}/small" || fail "download differs from upload"
 [ "$(docker exec "${NAME}" stat -c %U "/config/box/mcp-output/files/smoke file (1).bin")" = abc ] \
@@ -212,7 +212,7 @@ fi
 # The switch page: desktop login only, same-site forms only.
 [ "$(code "${URL}/box/agent")" = 401 ] || fail "switch page reachable without a login"
 [ "$(code -u "mcp:${TOKEN}" "${URL}/box/agent")" = 401 ] || fail "switch page accepts the MCP login"
-curl -s -u "box:${PASS}" "${URL}/box/agent" | grep -q "Agent access is on" || fail "switch page does not show access on"
+grep -q "Agent access is on" <<<"$(curl -s -u "box:${PASS}" "${URL}/box/agent")" || fail "switch page does not show access on"
 [ "$(code -u "box:${PASS}" -X POST -H 'Origin: https://elsewhere.example' -d access=off "${URL}/box/agent")" = 403 ] \
   || fail "switch page accepts a form from another site"
 pass "switch page needs the desktop login and refuses forms from other sites"
@@ -227,7 +227,7 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 [ "${OFF}" = 1 ] || fail "turning access off did not close the port, stop Playwright MCP, and bring Chromium back"
-curl -s -u "box:${PASS}" "${URL}/box/agent" | grep -q "Agent access is off" || fail "switch page does not show access off"
+grep -q "Agent access is off" <<<"$(curl -s -u "box:${PASS}" "${URL}/box/agent")" || fail "switch page does not show access off"
 [ "$(code "${M[@]}" "${F}")" = 503 ] || fail "files reachable while agent access is off"
 if [ -n "${GWS_IMAGE}" ]; then
   [ "$(code "${H[@]}" -X POST -d "${INIT}" "${URL}/gws-one/mcp")" = 503 ] || fail "Workspace server reachable while agent access is off"
@@ -254,14 +254,16 @@ docker exec "${NAME}" test ! -e /config/box/agent-off || fail "agent-off marker 
 docker exec -u abc "${NAME}" sh -c 'cd /config/box/mcp-output &&
   touch -d "20 days ago" old-snapshot.yml files/old-download.pdf && touch new-snapshot.yml' \
   || fail "could not make test files"
-docker exec -u abc "${NAME}" box-clean 14 | grep -q old-snapshot.yml || fail "box-clean did not report the old file"
+grep -q old-snapshot.yml <<<"$(docker exec -u abc "${NAME}" box-clean 14)" || fail "box-clean did not report the old file"
 docker exec "${NAME}" test ! -e /config/box/mcp-output/old-snapshot.yml || fail "box-clean kept old tool output"
 docker exec "${NAME}" test -e /config/box/mcp-output/new-snapshot.yml || fail "box-clean deleted new tool output"
 docker exec "${NAME}" test -e /config/box/mcp-output/files/old-download.pdf || fail "box-clean touched the files folder"
 docker exec -u abc "${NAME}" box-clean --files 14 >/dev/null
 docker exec "${NAME}" test ! -e /config/box/mcp-output/files/old-download.pdf || fail "box-clean --files kept an old file"
 docker exec "${NAME}" test -d /config/box/mcp-output/files || fail "box-clean removed the files folder"
-docker logs "${NAME}" 2>&1 | grep -q 'agent tool output older than 14 days' || fail "cleanup service did not run"
+# Captured first: grep -q stops reading early, and pipefail would count
+# docker logs' broken pipe as a failure.
+grep -q 'agent tool output older than 14 days' <<<"$(docker logs "${NAME}" 2>&1)" || fail "cleanup service did not run"
 pass "box-clean deletes old tool output, old files only with --files; the cleanup service runs"
 
 docker restart "${NAME}" >/dev/null
