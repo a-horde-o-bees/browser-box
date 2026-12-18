@@ -4,7 +4,7 @@
 	persist_config off
 }
 
-# Google's redirect back to a Google Workspace server, on this container's
+# Google's redirect back to the Google Workspace server, on this container's
 # own localhost only; written at start by 55-box-gws (empty without accounts).
 import /etc/caddy/gws-callbacks.caddy
 
@@ -50,8 +50,8 @@ import /etc/caddy/gws-callbacks.caddy
 		reverse_proxy unix//run/box/helper.sock
 	}
 
-	# Agents (MCP login): one Google Workspace MCP server per account, at
-	# /gws-<name>/mcp, written at start by 55-box-gws (empty without
+	# Agents (MCP login): the Google Workspace MCP server for every account,
+	# at /gws/mcp, written at start by 55-box-gws (empty without
 	# accounts). Refused while agent access is off.
 	@agent_off file {
 		root /config/box

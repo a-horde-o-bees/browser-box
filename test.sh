@@ -98,16 +98,16 @@ STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
 ./box clean 14
 # Google Workspace: an account, a made-up OAuth client left in the files
 # folder the way the box's browser would download it, and its approval page.
-./box gws add one one@example.com
+./box gws add One@Example.com
 printf '%s' '{"installed":{"client_id":"123-selftest.apps.googleusercontent.com","client_secret":"x","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}' \
   | docker compose --env-file .env exec -T browser sh -c 'cat > /config/box/mcp-output/files/client_secret_123-selftest.json'
 ./box gws client
 docker compose --env-file .env exec -T browser sh -c '! ls /config/box/mcp-output/files/client_secret_*' >/dev/null
-OUT="$(./box gws auth one)"; grep -q "approval page is open in the box" <<<"${OUT}"
+OUT="$(./box gws auth one@example.com)"; grep -q "approval page is open in the box" <<<"${OUT}"
 OUT="$(./box gws)"; grep -q "one@example.com" <<<"${OUT}" && grep -q "not approved yet" <<<"${OUT}"
 grep -q '^COMPOSE_PROFILES=gws$' .env
-./box handoff; grep -q "http://localhost:${TEST_PORT}/gws-one/mcp" agent-handoff.md
-./box gws remove one
+./box handoff; grep -q "http://localhost:${TEST_PORT}/gws/mcp" agent-handoff.md
+./box gws remove one@example.com
 grep -q '^BOX_GWS_ACCOUNTS=$' .env && grep -q '^COMPOSE_PROFILES=$' .env
 ./box new-secrets mcp </dev/null
 ./box update "${PACKAGE}"

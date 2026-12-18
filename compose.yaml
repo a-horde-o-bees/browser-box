@@ -23,8 +23,8 @@ services:
       BOX_LOCAL_PORT: ${BOX_LOCAL_PORT:-8080}
       # Days to keep agent tool output before the daily cleanup deletes it.
       BOX_KEEP_DAYS: ${BOX_KEEP_DAYS:-14}
-      # Google Workspace accounts, "name:email,...": the front door routes
-      # /gws-<name>/mcp to the gws container (empty = none).
+      # Google Workspace accounts, "email,...": when set, the front door
+      # routes /gws/mcp to the gws container (empty = none).
       BOX_GWS_ACCOUNTS: ${BOX_GWS_ACCOUNTS:-}
     volumes:
       - profile:/config
@@ -48,7 +48,7 @@ services:
       - browser
 
   # Started only when COMPOSE_PROFILES includes gws (./box gws add does
-  # this): one Google Workspace MCP server per account, reached only
+  # this): one Google Workspace MCP server for every account, reached only
   # through the browser container's front door, never a port of its own.
   gws:
     build: ./gws
@@ -74,7 +74,7 @@ volumes:
   tunnel:
     external: true
     name: ${BOX_NAME}-tunnel
-  # The Google Workspace servers' OAuth client and stored sign-ins.
+  # The Google Workspace server's OAuth client and stored sign-ins.
   gws:
     external: true
     name: ${BOX_NAME}-gws
