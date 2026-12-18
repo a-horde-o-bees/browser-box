@@ -4,6 +4,10 @@
 	persist_config off
 }
 
+# Google's redirect back to a Google Workspace server, on this container's
+# own localhost only; written at start by 55-box-gws (empty without accounts).
+import /etc/caddy/gws-callbacks.caddy
+
 # Every login is checked against a one-way hash; the box never holds a
 # usable password. Hashes are cached after the first check, so agents'
 # frequent requests stay fast.
@@ -45,6 +49,15 @@
 		}
 		reverse_proxy unix//run/box/helper.sock
 	}
+
+	# Agents (MCP login): one Google Workspace MCP server per account, at
+	# /gws-<name>/mcp, written at start by 55-box-gws (empty without
+	# accounts). Refused while agent access is off.
+	@agent_off file {
+		root /config/box
+		try_files agent-off
+	}
+	import /etc/caddy/gws-routes.caddy
 
 	# People: the switch for agent access, made for a phone.
 	handle /box/agent {

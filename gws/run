@@ -1,0 +1,62 @@
+#!/bin/bash
+# Starts one workspace-mcp server per Google account in BOX_GWS_ACCOUNTS
+# ("name:email,name:email"): the first on port 8701, the next on 8702, and
+# so on. The browser box's front door reaches each at /gws-<name>/mcp with
+# the MCP login, and its OAuth callback at http://localhost:<port>/ from
+# the box's own Chromium, where the owner approves access once.
+#
+# Each server keeps its account's sign-in in /data/accounts/<name> and
+# refreshes the access token from it, so no one signs in again. If any
+# server stops, this exits and Docker starts the container again.
+set -euo pipefail
+
+DATA=/data
+CLIENT="${DATA}/client_secret.json"
+BASE_PORT=8700
+
+if [ ! -s "${CLIENT}" ]; then
+  echo "[gws] No OAuth client in the volume yet; run ./box gws client. Waiting." >&2
+  while [ ! -s "${CLIENT}" ]; do sleep 10; done
+fi
+
+read -r -a tools <<<"${BOX_GWS_TOOLS:-drive docs sheets}"
+pids=()
+i=0
+IFS=',' read -r -a entries <<<"${BOX_GWS_ACCOUNTS:-}"
+for entry in "${entries[@]}"; do
+  entry="$(printf '%s' "${entry}" | tr -d '[:space:]')"
+  [ -n "${entry}" ] || continue
+  i=$((i + 1))
+  name="${entry%%:*}"
+  email="${entry#*:}"
+  if ! [[ "${name}" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]] || ! [[ "${email}" =~ ^[^@:[:space:]]+@[^@:[:space:]]+$ ]]; then
+    echo "[gws] Skipping \"${entry}\" in BOX_GWS_ACCOUNTS: expected name:email." >&2
+    continue
+  fi
+  port=$((BASE_PORT + i))
+  mkdir -p "${DATA}/accounts/${name}"
+  chmod 700 "${DATA}/accounts" "${DATA}/accounts/${name}"
+  echo "[gws] ${name} (${email}) on port ${port}" >&2
+  env \
+    USER_GOOGLE_EMAIL="${email}" \
+    WORKSPACE_MCP_CREDENTIALS_DIR="${DATA}/accounts/${name}" \
+    GOOGLE_CLIENT_SECRET_PATH="${CLIENT}" \
+    WORKSPACE_MCP_HOST=0.0.0.0 \
+    WORKSPACE_MCP_PORT="${port}" \
+    WORKSPACE_MCP_BASE_URI=http://localhost \
+    WORKSPACE_MCP_DISABLED_TOOLS="${BOX_GWS_DISABLED_TOOLS:-}" \
+    workspace-mcp --transport streamable-http --single-user \
+      --tools "${tools[@]}" &
+  pids+=("$!")
+done
+
+if [ "${#pids[@]}" = 0 ]; then
+  echo "[gws] BOX_GWS_ACCOUNTS names no accounts; nothing to run. Add one with ./box gws add." >&2
+  exec sleep infinity
+fi
+
+# Whichever server stops first takes the container down with it.
+wait -n
+echo "[gws] A server stopped; exiting so Docker restarts the container." >&2
+kill "${pids[@]}" 2>/dev/null || true
+exit 1

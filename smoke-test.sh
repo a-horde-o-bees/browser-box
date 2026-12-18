@@ -15,12 +15,22 @@
 #  - box-clean deletes old tool output, and old files only with --files,
 #    and the cleanup service runs,
 #  - a restart on the same volume keeps the profile and the boot log,
-#  - no password is written to the volume.
-# Usage: smoke-test.sh <image>
+#  - no password is written to the volume,
+#  - with a Google Workspace image: one server per account at
+#    /gws-<name>/mcp behind the MCP login, each acting as its own account,
+#    with sharing tools left out; its approval link points at the box's
+#    localhost, which reaches that server's OAuth callback and nothing
+#    else; refused while agent access is off.
+# Usage: smoke-test.sh <image> [<gws image>]
 set -euo pipefail
 
-IMAGE="${1:?usage: smoke-test.sh <image>}"
+IMAGE="${1:?usage: smoke-test.sh <image> [<gws image>]}"
+GWS_IMAGE="${2:-}"
 NAME="browser-box-smoke-$$"
+GWS_NAME="${NAME}-gws"
+NET="${NAME}-net"
+GWS_DATA="$(mktemp -d)"
+ACCOUNTS="one:one@example.com,two:two@example.com"
 PORT=18080
 DATA="$(mktemp -d)"
 WORK="$(mktemp -d)"
@@ -34,19 +44,40 @@ GUI_HASH="$(hash "${PASS}")"
 MCP_HASH="$(hash "${TOKEN}")"
 
 cleanup() {
-  docker rm -f "${NAME}" >/dev/null 2>&1 || true
+  docker rm -f "${NAME}" "${GWS_NAME}" >/dev/null 2>&1 || true
+  docker network rm "${NET}" >/dev/null 2>&1 || true
+  sudo rm -rf "${GWS_DATA}" 2>/dev/null || rm -rf "${GWS_DATA}"
   sudo rm -rf "${DATA}" 2>/dev/null || rm -rf "${DATA}"
   rm -rf "${WORK}"
 }
 trap cleanup EXIT
 
-fail() { echo "FAIL: $*" >&2; docker logs "${NAME}" 2>&1 | tail -40 >&2; exit 1; }
+fail() {
+  echo "FAIL: $*" >&2
+  docker logs "${NAME}" 2>&1 | tail -40 >&2
+  if [ -n "${GWS_IMAGE}" ]; then docker logs "${GWS_NAME}" 2>&1 | tail -20 >&2; fi
+  exit 1
+}
 pass() { echo "ok - $*"; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
+docker network create "${NET}" >/dev/null
+
+# The Google Workspace servers, with a made-up OAuth client: enough to
+# start, route, and make approval links; Google is never called.
+if [ -n "${GWS_IMAGE}" ]; then
+  printf '%s' '{"installed":{"client_id":"123-smoke.apps.googleusercontent.com","client_secret":"smoke","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}' \
+    > "${GWS_DATA}/client_secret.json"
+  sudo chown -R 1000:1000 "${GWS_DATA}" 2>/dev/null || chmod -R a+rwX "${GWS_DATA}"
+  docker run -d --name "${GWS_NAME}" --network "${NET}" --network-alias gws \
+    -e BOX_GWS_ACCOUNTS="${ACCOUNTS}" \
+    -e BOX_GWS_DISABLED_TOOLS=manage_drive_access,set_drive_file_permissions \
+    -v "${GWS_DATA}:/data" "${GWS_IMAGE}" >/dev/null
+fi
+
 start() {
-  docker run -d --name "${NAME}" --shm-size=1g -p "${PORT}:8080" \
-    -e PUID=1000 -e PGID=1000 -e BOX_GUI_USER=box \
+  docker run -d --name "${NAME}" --network "${NET}" --shm-size=1g -p "${PORT}:8080" \
+    -e PUID=1000 -e PGID=1000 -e BOX_GUI_USER=box -e BOX_GWS_ACCOUNTS="${ACCOUNTS}" \
     -e BOX_GUI_HASH="${GUI_HASH}" -e BOX_MCP_HASH="${MCP_HASH}" \
     -e BOX_FILES_MAX_MB=1 \
     -v "${DATA}:/config" "${IMAGE}" >/dev/null
@@ -58,16 +89,20 @@ start() {
 }
 
 H=(-u "mcp:${TOKEN}" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream")
-mcp_tabs() {
+INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}'
+# mcp_call PATH BODY: initializes a session at PATH, then sends BODY in it.
+mcp_call() {
   local sid
-  sid=$(curl -s -D - -o /dev/null "${H[@]}" -X POST "${URL}/mcp" \
-    -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
+  sid=$(curl -s -D - -o /dev/null "${H[@]}" -X POST "${URL}$1" -d "${INIT}" \
     | awk 'tolower($1)=="mcp-session-id:"{print $2}' | tr -d '\r')
   [ -n "${sid}" ] || return 1
-  curl -s "${H[@]}" -H "mcp-session-id: ${sid}" -X POST "${URL}/mcp" -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' >/dev/null
-  curl -s "${H[@]}" -H "mcp-session-id: ${sid}" -X POST "${URL}/mcp" \
-    -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"browser_tabs","arguments":{"action":"list"}}}'
+  curl -s "${H[@]}" -H "mcp-session-id: ${sid}" -X POST "${URL}$1" -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' >/dev/null
+  curl -s "${H[@]}" -H "mcp-session-id: ${sid}" -X POST "${URL}$1" -d "$2"
 }
+mcp_tabs() {
+  mcp_call /mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"browser_tabs","arguments":{"action":"list"}}}'
+}
+gws_tools() { mcp_call "/gws-$1/mcp" '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'; }
 
 start
 pass "web desktop answers with its login"
@@ -140,6 +175,40 @@ docker exec "${NAME}" sh -c '! find /config -name escape.bin | grep -q .' || fai
 [ "$(curl -fs "${M[@]}" "${F}" | tr -d ' \n')" = '[]' ] || fail "files folder not empty after delete"
 pass "files need the MCP login; upload, list, download, and delete work; bad names and big files refused"
 
+# Google Workspace servers: one per account, behind the MCP login.
+if [ -n "${GWS_IMAGE}" ]; then
+  [ "$(code -X POST "${URL}/gws-one/mcp")" = 401 ] || fail "Workspace server reachable without a login"
+  [ "$(code -u "box:${PASS}" -X POST "${URL}/gws-one/mcp")" = 401 ] || fail "Workspace server accepts the desktop login"
+  [ "$(code -u "mcp:wrong" -X POST "${URL}/gws-one/mcp")" = 401 ] || fail "Workspace server accepts a wrong password"
+  for _ in $(seq 1 45); do
+    OUT="$(gws_tools two || true)"
+    grep -q get_doc_content <<<"${OUT}" && break
+    sleep 2
+  done
+  grep -q get_doc_content <<<"${OUT}" || fail "Workspace server two did not list its tools: ${OUT}"
+  grep -q modify_sheet_values <<<"${OUT}" || fail "Workspace server lacks the Sheets tools"
+  if grep -q -e manage_drive_access -e set_drive_file_permissions <<<"${OUT}"; then fail "sharing tools offered"; fi
+  for ACCT in one two; do
+    OUT="$(curl -s "${H[@]}" -X POST "${URL}/gws-${ACCT}/mcp" -d "${INIT}")"
+    grep -q "Connected Google account: ${ACCT}@example.com" <<<"${OUT}" || fail "server ${ACCT} is not for ${ACCT}@example.com: ${OUT}"
+  done
+  pass "Workspace servers need the MCP login; each is its own account's, without sharing tools"
+
+  OUT="$(mcp_call /gws-two/mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"start_google_auth","arguments":{"service_name":"Google Drive"}}}')"
+  grep -q 'redirect_uri=http%3A%2F%2Flocalhost%3A8702%2Foauth2callback' <<<"${OUT}" \
+    || fail "approval link does not return to the box's localhost for server two: ${OUT}"
+  grep -q 'login_hint=two%40example.com' <<<"${OUT}" || fail "approval link does not name the account"
+  # Google's redirect back, as the box's Chromium would follow it: it
+  # reaches that account's server (which wants a code), and nothing else.
+  OUT="$(docker exec "${NAME}" curl -s -w ' %{http_code}' http://localhost:8702/oauth2callback)"
+  grep -q 'No authorization code' <<<"${OUT}" || fail "the box's localhost does not reach server two's callback: ${OUT}"
+  [ "$(docker exec "${NAME}" curl -s -o /dev/null -w '%{http_code}' http://localhost:8702/mcp)" = 404 ] \
+    || fail "the callback listener passes more than the callback"
+  [ "$(code -u "mcp:${TOKEN}" "${URL}/gws-two/oauth2callback")" = 401 ] || fail "callback reachable through the front door"
+  [ "$(docker exec "${GWS_NAME}" id -u)" = 1000 ] || fail "Workspace servers run as root"
+  pass "approval link returns to the box's localhost, which reaches only that server's callback"
+fi
+
 # The switch page: desktop login only, same-site forms only.
 [ "$(code "${URL}/box/agent")" = 401 ] || fail "switch page reachable without a login"
 [ "$(code -u "mcp:${TOKEN}" "${URL}/box/agent")" = 401 ] || fail "switch page accepts the MCP login"
@@ -160,7 +229,10 @@ done
 [ "${OFF}" = 1 ] || fail "turning access off did not close the port, stop Playwright MCP, and bring Chromium back"
 curl -s -u "box:${PASS}" "${URL}/box/agent" | grep -q "Agent access is off" || fail "switch page does not show access off"
 [ "$(code "${M[@]}" "${F}")" = 503 ] || fail "files reachable while agent access is off"
-pass "access off: debugging port closed, Playwright MCP stopped, files closed, Chromium running"
+if [ -n "${GWS_IMAGE}" ]; then
+  [ "$(code "${H[@]}" -X POST -d "${INIT}" "${URL}/gws-one/mcp")" = 503 ] || fail "Workspace server reachable while agent access is off"
+fi
+pass "access off: debugging port closed, Playwright MCP stopped, files and Workspace closed, Chromium running"
 
 docker exec -u abc "${NAME}" box-agent on >/dev/null
 for _ in $(seq 1 30); do
@@ -169,7 +241,14 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 grep -q '(current)' <<<"${OUT}" || fail "agent access did not come back on: ${OUT}"
+if [ -n "${GWS_IMAGE}" ]; then
+  OUT="$(gws_tools one || true)"
+  grep -q get_doc_content <<<"${OUT}" || fail "Workspace server did not come back with agent access: ${OUT}"
+fi
 pass "access on again: agent endpoint sees Chromium's tabs"
+
+# The switch also applies after a restart that finds it off.
+docker exec "${NAME}" test ! -e /config/box/agent-off || fail "agent-off marker left while access is on"
 
 # Cleanup: old tool output goes daily; the files folder only when asked.
 docker exec -u abc "${NAME}" sh -c 'cd /config/box/mcp-output &&
