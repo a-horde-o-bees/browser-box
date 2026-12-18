@@ -1,0 +1,70 @@
+#!/usr/bin/with-contenv bash
+# Google Workspace MCP servers (the gws container, one server per account
+# in BOX_GWS_ACCOUNTS, "name:email,name:email"). Writes the front door's
+# routes for them before Caddy starts:
+#  - /gws-<name>/mcp, with the MCP login, to that account's server, refused
+#    while agent access is off;
+#  - http://localhost:<port>/oauth2callback, inside this container only, so
+#    that when the owner approves access in the box's Chromium, Google's
+#    redirect back reaches the server that asked.
+# With no accounts both files stay empty and nothing is routed.
+
+ROUTES=/etc/caddy/gws-routes.caddy
+CALLBACKS=/etc/caddy/gws-callbacks.caddy
+UPSTREAM="${BOX_GWS_UPSTREAM:-gws}"
+BASE_PORT=8700
+
+: > "${ROUTES}"
+: > "${CALLBACKS}"
+
+i=0
+IFS=',' read -r -a entries <<<"${BOX_GWS_ACCOUNTS:-}"
+for entry in "${entries[@]}"; do
+  entry="$(printf '%s' "${entry}" | tr -d '[:space:]')"
+  [ -n "${entry}" ] || continue
+  i=$((i + 1))
+  name="${entry%%:*}"
+  email="${entry#*:}"
+  # Same rule as the gws container, which numbers the ports the same way.
+  if ! [[ "${name}" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]] || ! [[ "${email}" =~ ^[^@:[:space:]]+@[^@:[:space:]]+$ ]]; then
+    echo "[box] Skipping \"${entry}\" in BOX_GWS_ACCOUNTS: expected name:email." >&2
+    continue
+  fi
+  port=$((BASE_PORT + i))
+  cat >> "${ROUTES}" <<ROUTE
+# ${name}: ${email}
+handle /gws-${name}/mcp* {
+	basic_auth {
+		mcp {\$BOX_MCP_HASH}
+	}
+	respond @agent_off "Agent access is off." 503
+	uri strip_prefix /gws-${name}
+	reverse_proxy ${UPSTREAM}:${port} {
+		flush_interval -1
+	}
+}
+ROUTE
+  cat >> "${CALLBACKS}" <<CALLBACK
+# ${name}: Google's redirect after the owner approves access in the box.
+http://localhost:${port} {
+	bind 127.0.0.1
+	handle /oauth2callback {
+		reverse_proxy ${UPSTREAM}:${port}
+	}
+	handle {
+		respond 404
+	}
+}
+CALLBACK
+  echo "[box] Google Workspace server ${name} (${email}): /gws-${name}/mcp" >&2
+done
+
+# Caddy refuses Workspace requests while this marker exists; box-agent
+# keeps it in step with the switch.
+mkdir -p /config/box
+if [ "$(cat /config/box/agent-access 2>/dev/null || echo on)" = off ]; then
+  touch /config/box/agent-off
+  chown abc:abc /config/box/agent-off
+else
+  rm -f /config/box/agent-off
+fi

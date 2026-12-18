@@ -16,6 +16,10 @@
 #   ./box logs                    follow the box's logs
 #   ./box clean [DAYS]            delete agent tool output and files-folder
 #                                 files (downloads) older than DAYS days (14)
+#   ./box gws [add NAME EMAIL | auth NAME | client [FILE] | remove NAME]
+#                                 Google Workspace MCP servers, one per account:
+#                                 list them, add one, approve its access in the
+#                                 box, install the OAuth client, remove one
 #
 # Needs Docker with Compose v2. Runs on macOS, Linux, and Windows under WSL.
 # Safe to run again: every step skips what is already done.
@@ -70,6 +74,27 @@ vol_sh() {
   docker run --rm --entrypoint sh -v "${vol}:/v" "$(image)" -c "$*"
 }
 
+# The same, with this script's input passed on to the command.
+vol_sh_in() {
+  local vol="$1"; shift
+  docker run --rm -i --entrypoint sh -v "${vol}:/v" "$(image)" -c "$*"
+}
+
+# Which optional containers run: the tunnel once one exists, and the
+# Google Workspace servers once an account is added.
+update_profiles() {
+  local p=()
+  if [ "$(env_get BOX_HOSTNAME)" != none ] && [ -n "$(env_get BOX_TUNNEL_ID)" ]; then p+=(tunnel); fi
+  if [ -n "$(gws_list)" ]; then p+=(gws); fi
+  env_set COMPOSE_PROFILES "$(IFS=,; printf '%s' "${p[*]:-}")"
+}
+
+# The Google Workspace volume; empty until ./box gws add. Made here too so
+# that boxes set up before it existed can start.
+ensure_gws_volume() {
+  docker volume inspect "$(name)-gws" >/dev/null 2>&1 || docker volume create "$(name)-gws" >/dev/null
+}
+
 # --- checks -----------------------------------------------------------------
 
 need_docker() {
@@ -90,7 +115,7 @@ need_image() {
 # then fails with errors such as "parent snapshot ... does not exist".
 # Emptying that cache fixes it, so say how.
 build_image() {
-  compose build browser && return 0
+  compose build && return 0
   die "The build failed. If the error mentions a snapshot or the build cache,
     empty Docker's build cache, then run this command again:
       docker builder prune -af
@@ -238,7 +263,7 @@ choose_address() {
 setup_volumes() {
   local vol
   say "Volumes"
-  for vol in "$(name)-profile" "$(name)-tunnel"; do
+  for vol in "$(name)-profile" "$(name)-tunnel" "$(name)-gws"; do
     if docker volume inspect "${vol}" >/dev/null 2>&1; then
       info "${vol}: kept"
     else
@@ -405,7 +430,7 @@ create_tunnel() {
   fi
   vol_sh "${vol}" "rm -f /v/.cloudflared/cert.pem"
   env_set BOX_TUNNEL_ID "${id}"
-  env_set COMPOSE_PROFILES tunnel
+  update_profiles
   info "Tunnel ${id} routes ${host} to this box. Cloudflare sign-in removed."
 }
 
@@ -414,14 +439,14 @@ setup_tunnel() {
   host="$(env_get BOX_HOSTNAME)"
   if [ "${host}" = none ]; then
     say "Cloudflare Tunnel: skipped (local-only)"
-    env_set COMPOSE_PROFILES ""
+    update_profiles
     return 0
   fi
   say "Cloudflare Tunnel for ${host}"
   id="$(tunnel_id_in_volume)"
   if [ -n "${id}" ]; then
     env_set BOX_TUNNEL_ID "${id}"
-    env_set COMPOSE_PROFILES tunnel
+    update_profiles
     info "Tunnel ${id}: kept. If ${host} does not answer, run ./box new-tunnel"
   else
     create_tunnel
@@ -459,11 +484,29 @@ summary() {
   fi
 }
 
+# The handoff's section on the Google Workspace servers; nothing without them.
+# shellcheck disable=SC2016  # the backticks are Markdown
+handoff_gws() {
+  local base="$1" nm em
+  [ -n "$(gws_list)" ] || return 0
+  printf '## Google Workspace servers\n\n'
+  printf 'The box also runs one Google Workspace MCP server ([workspace-mcp](https://github.com/taylorwilsdon/google_workspace_mcp)) per Google account, for Drive, Docs, and Sheets, with the same MCP login:\n\n'
+  printf '| Server | Account | Address |\n|---|---|---|\n'
+  while read -r nm em; do
+    printf '| `gws-%s` | %s | `%s/gws-%s/mcp` |\n' "${nm}" "${em}" "${base}" "${nm}"
+  done < <(gws_list)
+  printf '\nAdd each to `.mcp.json` beside the other two, such as `"gws-%s": { "type": "http", "url": "%s/gws-%s/mcp" }`.\n\n' "$(gws_list | awk 'NR==1 { print $1 }')" "${base}" "$(gws_list | awk 'NR==1 { print $1 }')"
+  printf -- '- Each server acts only as its own account, and its tools use that account without being told.\n'
+  printf -- '- The accounts'"'"' sign-ins stay on the box'"'"'s computer and renew themselves: no session signs in.\n'
+  printf -- '- If a tool answers that Google authentication is needed, the owner has not approved that account yet, or the approval was withdrawn. The approval link only works in the box'"'"'s own browser: open it there with `browser_navigate`, call `hand_to_person` for the approval page, and wait. The owner can also run `./box gws auth <name>`.\n'
+  printf -- '- Tools that change who a file is shared with are left out unless the owner turns them on.\n'
+}
+
 # Writes agent-handoff.md: everything an agent that has never heard of a
 # browser box needs to connect to this one and use it well. It holds no
 # password, so it can be pasted into a session or saved in a repository.
 write_handoff() {
-  local port host base reach login
+  local port host base reach login gws
   port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
   host="$(env_get BOX_HOSTNAME)"
   if [ "${host}" = none ] || [ -z "${host}" ]; then
@@ -550,18 +593,21 @@ Write NAME URL-encoded (a space as `%20`), with no slashes. For example: `curl -
 
 The box deletes the Playwright tools' own output (page snapshots, screenshots, console logs) after 14 days, unless the owner sets another number. Files in the files folder stay until someone deletes them or the owner runs `./box clean`.
 
+@GWS@
 ## When the owner turns access off
 
-The owner can switch agent access off at `@BASE@/box/agent`, usually while signing in to Google, which refuses browsers open to automation. While it is off, `/mcp` answers 502, `/box/files` answers 503, and `hand_to_person` cannot reach the browser. Do not work around it: tell the owner, and wait for them to switch it back on.
+The owner can switch agent access off at `@BASE@/box/agent`, usually while signing in to Google, which refuses browsers open to automation. While it is off, `/mcp` answers 502, `/box/files` and any `/gws-<name>/mcp` answer 503, and `hand_to_person` cannot reach the browser. Do not work around it: tell the owner, and wait for them to switch it back on.
 
 ## Keeping this
 
 Save what future sessions need: a short note in the repository's CLAUDE.md or AGENTS.md (what the box is, the two servers, where the login lives, the rules), or this whole file, for example as `docs/browser-box.md`. Leave the address out if the repository is public.
 EOF
-  # The two multi-line values go in with awk, which keeps their text as is.
-  awk -v reach="${reach}" -v login="${login}" '
+  gws="$(handoff_gws "${base}")"
+  # The multi-line values go in with awk, which keeps their text as is.
+  awk -v reach="${reach}" -v login="${login}" -v gws="${gws}" '
     { gsub(/@REACH@/, reach) }
     $0 == "@LOGIN@" { print login; next }
+    $0 == "@GWS@" { if (gws != "") print gws "\n"; next }
     { print }' "${DIR}/agent-handoff.md" > "${DIR}/agent-handoff.md.tmp"
   mv "${DIR}/agent-handoff.md.tmp" "${DIR}/agent-handoff.md"
 }
@@ -627,6 +673,10 @@ cmd_status() {
     printf 'Recipe:            %s, packaged %s\n' "$(release_get commit | cut -c1-7)" "$(release_get packaged)"
   fi
   printf 'Agent access:      %s\n' "$(compose exec -T browser box-agent status 2>/dev/null || echo "(not running)")"
+  if [ -n "$(gws_list)" ]; then
+    printf '\nGoogle Workspace servers:\n'
+    gws_show
+  fi
   printf '\nLast boot:\n'
   compose exec -T browser tail -1 /config/box/boot-log.txt 2>/dev/null || echo "(not running)"
 }
@@ -663,6 +713,210 @@ cmd_clean() {
   fi
 }
 
+# --- Google Workspace MCP servers -------------------------------------------
+# One workspace-mcp server per Google account, in the gws container. Each
+# account is a name:email pair in BOX_GWS_ACCOUNTS; its server is reached at
+# /gws-<name>/mcp with the MCP login. Its sign-in (a refresh token) is kept
+# in the <name>-gws volume, beside the OAuth client, and never in this
+# folder. The owner approves each account's access once, in the box's own
+# browser, where Google's redirect back reaches the server.
+
+GWS_BASE_PORT=8700
+GWS_DOWNLOADS=/config/box/mcp-output/files
+
+# Lines of "name email", in the order of BOX_GWS_ACCOUNTS.
+gws_list() {
+  local entry
+  local -a entries=()
+  IFS=',' read -r -a entries <<<"$(env_get BOX_GWS_ACCOUNTS)"
+  for entry in "${entries[@]+"${entries[@]}"}"; do
+    entry="$(printf '%s' "${entry}" | tr -d '[:space:]')"
+    [ -n "${entry}" ] || continue
+    printf '%s %s\n' "${entry%%:*}" "${entry#*:}"
+  done
+}
+
+# The account's port: 8701 for the first, 8702 for the next, and so on.
+gws_port() {
+  local n=0 nm em
+  while read -r nm em; do
+    n=$((n + 1))
+    if [ "${nm}" = "$1" ]; then printf '%s' "$((GWS_BASE_PORT + n))"; return 0; fi
+  done < <(gws_list)
+  return 1
+}
+
+gws_email() { gws_list | awk -v n="$1" '$1==n { print $2 }'; }
+
+gws_base() {
+  local host port
+  host="$(env_get BOX_HOSTNAME)"
+  port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
+  if [ "${host}" = none ] || [ -z "${host}" ]; then printf 'http://localhost:%s' "${port}"
+  else printf 'https://%s' "${host}"; fi
+}
+
+gws_has_client() { [ "$(vol_sh "$(name)-gws" 'test -s /v/client_secret.json && echo yes || true')" = yes ]; }
+
+gws_approved() { [ "$(vol_sh "$(name)-gws" "test -s '/v/accounts/$1/$2.json' && echo yes || true")" = yes ]; }
+
+gws_show() {
+  local nm em state
+  while read -r nm em; do
+    if gws_approved "${nm}" "${em}"; then state="approved"
+    else state="not approved yet: ./box gws auth ${nm}"; fi
+    printf '  %-10s %-36s %s/gws-%s/mcp  (%s)\n' "${nm}" "${em}" "$(gws_base)" "${nm}" "${state}"
+  done < <(gws_list)
+  if ! gws_has_client; then
+    printf '  No OAuth client yet: ./box gws client\n'
+  fi
+}
+
+gws_save_accounts() {
+  # $1: lines of "name email"
+  env_set BOX_GWS_ACCOUNTS "$(printf '%s' "$1" | awk 'NF==2 { printf "%s%s:%s", (n++ ? "," : ""), $1, $2 }')"
+  update_profiles
+}
+
+box_running() { [ -n "$(compose ps -q browser 2>/dev/null)" ]; }
+
+# Installs the OAuth client (a Google Cloud "Desktop app" client's JSON) in
+# the gws volume. From FILE if given; otherwise the newest client_secret*.json
+# in the box's files folder, where the box's browser saves downloads, which
+# is then deleted there so the MCP login cannot read it.
+gws_client() {
+  local file="${1:-}" json from_box=""
+  if [ -n "${file}" ]; then
+    [ -f "${file}" ] || die "No such file: ${file}"
+    json="$(cat "${file}")"
+  else
+    box_running || die "The box is not running. Start it with ./box up, or give the file: ./box gws client FILE"
+    from_box="$(compose exec -T browser sh -c "ls -t ${GWS_DOWNLOADS}/client_secret*.json 2>/dev/null | head -1" | tr -d '\r')"
+    [ -n "${from_box}" ] || die "No client_secret*.json in the box's files folder. Download the OAuth client's JSON in the box's browser (Google Cloud console, Clients, the client, Download JSON), or give its path: ./box gws client FILE"
+    json="$(compose exec -T browser cat "${from_box}")"
+  fi
+  case "${json}" in
+    *'"installed"'*'"client_id"'*) ;;
+    *'"web"'*) die "That is a Web application client. Create a Desktop app client instead; its redirect to the box's own localhost needs no setup." ;;
+    *) die "That does not look like a Google OAuth client's JSON (no \"installed\" client)." ;;
+  esac
+  ensure_gws_volume
+  printf '%s\n' "${json}" | vol_sh_in "$(name)-gws" \
+    'umask 077 && cat > /v/client_secret.json.new && mv -f /v/client_secret.json.new /v/client_secret.json && chown 1000:1000 /v /v/client_secret.json && chmod 700 /v'
+  info "OAuth client installed in the $(name)-gws volume."
+  if [ -n "${from_box}" ]; then
+    compose exec -T browser rm -f "${from_box}"
+    info "Deleted $(basename "${from_box}") from the box's files folder."
+  fi
+  if [ -n "$(compose ps -q gws 2>/dev/null)" ]; then
+    compose up -d --force-recreate gws
+  fi
+}
+
+gws_add() {
+  local nm="${1:-}" em="${2:-}" lines
+  [ -n "${nm}" ] && [ -n "${em}" ] || die "Usage: ./box gws add NAME EMAIL   (for example: ./box gws add work me@example.com)"
+  nm="$(printf '%s' "${nm}" | tr '[:upper:]' '[:lower:]')"
+  em="$(printf '%s' "${em}" | tr '[:upper:]' '[:lower:]')"
+  [[ "${nm}" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]] || die "NAME: 1 to 32 lowercase letters, digits, and dashes."
+  [[ "${em}" =~ ^[^@:,[:space:]]+@[^@:,[:space:]]+\.[^@:,[:space:]]+$ ]] || die "\"${em}\" is not an email address."
+  if gws_port "${nm}" >/dev/null; then die "There is already an account named ${nm}: $(gws_email "${nm}")"; fi
+  if [ -n "$(gws_list | awk -v e="${em}" '$2==e')" ]; then die "${em} already has a server."; fi
+  need_image
+  ensure_gws_volume
+
+  say "Google Workspace server ${nm} for ${em}"
+  if ! gws_has_client; then
+    if box_running && compose exec -T browser sh -c "ls ${GWS_DOWNLOADS}/client_secret*.json" >/dev/null 2>&1; then
+      gws_client
+    else
+      info "No OAuth client yet. Download it in the box's browser, then run: ./box gws client"
+    fi
+  fi
+  lines="$(gws_list; printf '%s %s\n' "${nm}" "${em}")"
+  gws_save_accounts "${lines}"
+  compose build gws || build_image
+  # The browser container picks up the new route; Chromium restarts and
+  # reopens its tabs.
+  compose up -d
+  wait_for_local || die "The box did not come back up. See ./box logs"
+  info "Added: $(gws_base)/gws-${nm}/mcp"
+  info "Next, approve its access once, in the box: ./box gws auth ${nm}"
+  info "(An agent connected to the box can do this step for you, up to Google's approval page.)"
+}
+
+gws_remove() {
+  local nm="${1:-}" lines
+  [ -n "${nm}" ] || die "Usage: ./box gws remove NAME"
+  gws_port "${nm}" >/dev/null || die "No account named ${nm}. ./box gws lists them."
+  lines="$(gws_list | awk -v n="${nm}" '$1!=n')"
+  gws_save_accounts "${lines}"
+  vol_sh "$(name)-gws" "rm -rf '/v/accounts/${nm}'"
+  if [ -z "${lines}" ]; then
+    compose --profile gws stop gws >/dev/null 2>&1 || true
+    compose --profile gws rm -f gws >/dev/null 2>&1 || true
+  fi
+  compose up -d
+  wait_for_local || die "The box did not come back up. See ./box logs"
+  info "Removed ${nm} and its stored sign-in. To end Google's side too, remove the app at"
+  info "https://myaccount.google.com/connections while signed in as that account."
+}
+
+# Asks the account's server for Google's approval link and opens it in the
+# box's browser, where the owner signs in if asked and chooses Allow. The
+# link works only there: Google's redirect back goes to the box's localhost.
+gws_auth() {
+  local nm="${1:-}" port em out url
+  [ -n "${nm}" ] || die "Usage: ./box gws auth NAME"
+  port="$(gws_port "${nm}")" || die "No account named ${nm}. ./box gws lists them."
+  em="$(gws_email "${nm}")"
+  box_running || die "The box is not running. Start it with ./box up"
+  gws_has_client || die "No OAuth client yet: ./box gws client"
+  [ -n "$(compose ps -q gws 2>/dev/null)" ] || die "The gws container is not running. See ./box logs"
+  # One MCP exchange with the server, from inside the box; the script in
+  # single quotes expands there, not here.
+  # shellcheck disable=SC2016
+  out="$(compose exec -T browser bash -c '
+    set -e
+    u="http://${1}:${2}/mcp"
+    h=(-H "Content-Type: application/json" -H "Accept: application/json, text/event-stream")
+    for _ in $(seq 1 30); do curl -fs -o /dev/null "http://${1}:${2}/health" && break; sleep 2; done
+    sid="$(curl -s -D - -o /dev/null "${h[@]}" -X POST "${u}" \
+      -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"box\",\"version\":\"1\"}}}" \
+      | awk "tolower(\$1)==\"mcp-session-id:\" { print \$2 }" | tr -d "\r")"
+    curl -s -o /dev/null "${h[@]}" -H "mcp-session-id: ${sid}" -X POST "${u}" -d "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
+    curl -s "${h[@]}" -H "mcp-session-id: ${sid}" -X POST "${u}" \
+      -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"start_google_auth\",\"arguments\":{\"service_name\":\"Google Drive\"}}}"
+  ' _ gws "${port}" 2>&1 || true)"
+  url="$(printf '%s' "${out}" | grep -Eo 'https://accounts\.google\.com/o/oauth2/auth[^ "\\]*' | head -1 || true)"
+  [ -n "${url}" ] || die "The ${nm} server gave no approval link. It said: ${out}"
+
+  say "Approve access for ${em}"
+  if [ "$(compose exec -T browser box-agent status 2>/dev/null | tr -d '\r')" = on ] \
+     && compose exec -T browser curl -fs -o /dev/null -X PUT "http://127.0.0.1:9222/json/new?${url}"; then
+    info "Google's approval page is open in the box's browser. Open the box"
+    info "($(gws_base)), choose ${em} if asked, check the access listed, and"
+    info "choose Allow. The page then says the authentication succeeded."
+  else
+    info "Open this link in the box's own browser (it works only there), choose"
+    info "${em} if asked, and choose Allow:"
+    printf '\n%s\n\n' "${url}"
+  fi
+  info "Afterwards, ./box gws shows ${nm} as approved."
+}
+
+cmd_gws() {
+  need_env; need_docker
+  case "${1:-}" in
+    ""|list)  if [ -z "$(gws_list)" ]; then info "No Google Workspace servers. Add one: ./box gws add NAME EMAIL"; else gws_show; fi ;;
+    add)      shift; gws_add "$@" ;;
+    auth)     shift; gws_auth "$@" ;;
+    client)   shift; gws_client "$@" ;;
+    remove)   shift; gws_remove "$@" ;;
+    *)        die "Usage: ./box gws [list | add NAME EMAIL | auth NAME | client [FILE] | remove NAME]" ;;
+  esac
+}
+
 install_package() {
   # Unpacks a browser-box.tar.gz over this folder. .env is not in the
   # package, so settings stay; the volumes are untouched.
@@ -682,6 +936,7 @@ cmd_update() {
   local tmp
   need_env
   need_docker
+  ensure_gws_volume
   if [ -n "${1:-}" ]; then
     install_package "$1"
   elif git -C "${DIR}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -701,7 +956,7 @@ cmd_update() {
 
 case "${1:-}" in
   setup)       shift; cmd_setup "$@" ;;
-  up)          need_env; need_docker; compose up -d; wait_for_local && info "Up." ;;
+  up)          need_env; need_docker; ensure_gws_volume; compose up -d; wait_for_local && info "Up." ;;
   down)        need_env; compose down; info "Stopped. The volumes are kept." ;;
   status)      cmd_status ;;
   agent)       shift; cmd_agent "$@" ;;
@@ -711,5 +966,6 @@ case "${1:-}" in
   logs)        need_env; compose logs -f --tail 100 ;;
   handoff)     need_env; write_handoff; info "Wrote ${DIR}/agent-handoff.md" ;;
   clean)       shift; cmd_clean "$@" ;;
-  *)           sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  gws)         shift; cmd_gws "$@" ;;
+  *)           sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac; exit $?  # on this line: update may replace this file while it runs

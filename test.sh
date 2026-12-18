@@ -30,7 +30,7 @@ step() { printf '\n==> %s\n' "$*"; }
 cleanup() {
   if [ "${FAST}" = 0 ] && [ -f "${UNPACKED}/.env" ]; then
     (cd "${UNPACKED}" && ./box down >/dev/null 2>&1) || true
-    docker volume rm -f "${TEST_NAME}-profile" "${TEST_NAME}-tunnel" >/dev/null 2>&1 || true
+    docker volume rm -f "${TEST_NAME}-profile" "${TEST_NAME}-tunnel" "${TEST_NAME}-gws" >/dev/null 2>&1 || true
   fi
   rm -rf "${WORK}"
 }
@@ -58,11 +58,11 @@ tar -xzf "${PACKAGE}" -C "${WORK}"
 cd "${UNPACKED}"
 
 step "Lint"
-for f in box smoke-test.sh root/usr/bin/box-agent root/usr/bin/box-clean root/usr/bin/wrapped-chromium \
+for f in box smoke-test.sh gws/run root/usr/bin/box-agent root/usr/bin/box-clean root/usr/bin/wrapped-chromium \
          root/custom-services.d/* root/custom-cont-init.d/*; do
   bash -n "${f}"
 done
-shellcheck box smoke-test.sh
+shellcheck box smoke-test.sh gws/run
 shellcheck -s bash root/usr/bin/box-agent root/usr/bin/box-clean root/usr/bin/wrapped-chromium \
   root/custom-services.d/* root/custom-cont-init.d/*
 node --check root/usr/local/lib/box/helper.js
@@ -76,9 +76,10 @@ fi
 
 step "Build a test copy"
 docker build --pull -t browser-box:test .
+docker build --pull -t browser-box-gws:test gws
 
 step "Smoke test it (no accounts, discarded afterwards)"
-./smoke-test.sh browser-box:test
+./smoke-test.sh browser-box:test browser-box-gws:test
 
 step "Run ./box the way a person would (local-only, discarded afterwards)"
 sed -e "s/^BOX_NAME=.*/BOX_NAME=${TEST_NAME}/" -e "s/^BOX_LOCAL_PORT=.*/BOX_LOCAL_PORT=${TEST_PORT}/" \
@@ -95,6 +96,19 @@ STATUS="$(./box status)"; grep -q 'Agent access: *off' <<<"${STATUS}"
 ./box agent on
 STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
 ./box clean 14
+# Google Workspace: an account, a made-up OAuth client left in the files
+# folder the way the box's browser would download it, and its approval page.
+./box gws add one one@example.com
+printf '%s' '{"installed":{"client_id":"123-selftest.apps.googleusercontent.com","client_secret":"x","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}' \
+  | docker compose --env-file .env exec -T browser sh -c 'cat > /config/box/mcp-output/files/client_secret_123-selftest.json'
+./box gws client
+docker compose --env-file .env exec -T browser sh -c '! ls /config/box/mcp-output/files/client_secret_*' >/dev/null
+OUT="$(./box gws auth one)"; grep -q "approval page is open in the box" <<<"${OUT}"
+OUT="$(./box gws)"; grep -q "one@example.com" <<<"${OUT}" && grep -q "not approved yet" <<<"${OUT}"
+grep -q '^COMPOSE_PROFILES=gws$' .env
+./box handoff; grep -q "http://localhost:${TEST_PORT}/gws-one/mcp" agent-handoff.md
+./box gws remove one
+grep -q '^BOX_GWS_ACCOUNTS=$' .env && grep -q '^COMPOSE_PROFILES=$' .env
 ./box new-secrets mcp </dev/null
 ./box update "${PACKAGE}"
 ./box down
