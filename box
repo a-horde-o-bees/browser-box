@@ -873,7 +873,9 @@ gws_auth() {
   box_running || die "The box is not running. Start it with ./box up"
   gws_has_client || die "No OAuth client yet: ./box gws client"
   [ -n "$(compose ps -q gws 2>/dev/null)" ] || die "The gws container is not running. See ./box logs"
-  # One MCP exchange with the server, from inside the box.
+  # One MCP exchange with the server, from inside the box; the script in
+  # single quotes expands there, not here.
+  # shellcheck disable=SC2016
   out="$(compose exec -T browser bash -c '
     set -e
     u="http://${1}:${2}/mcp"
