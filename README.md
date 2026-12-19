@@ -157,7 +157,7 @@ Each account is approved once, in the box's browser. Its sign-in (a refresh toke
    cd ~/browser-box && ./box gws client
    ```
 
-   asks for the client ID and secret: copy each from Google's dialog and paste it (the secret is not shown as you paste). The box writes them into the `<name>-gws` volume, readable only by the `gws` container, and never into its browser or files folder. To install a downloaded client JSON instead, give its path, `./box gws client FILE`, and delete the file afterwards. Then, for each account,
+   asks for the client ID and secret: copy each from Google's dialog and paste it (the secret is not shown as you paste). The box writes them into the `<name>-gws` volume, readable only by the `gws` container, and never into its browser or files folder. No file is involved, so no copy of the secret is left behind. Then, for each account,
 
    ```bash
    ./box gws add <email>
@@ -197,7 +197,7 @@ Notes:
 | `./box gws` | Show the Google Workspace server's address, its accounts, and whether each is approved |
 | `./box gws add EMAIL`, `./box gws remove EMAIL` | Add an account to the Google Workspace server, or remove one and its stored sign-in |
 | `./box gws auth EMAIL` | Open Google's approval page for that account in the box's browser |
-| `./box gws client [FILE]` | Install the OAuth client: asks for its ID and secret, or reads a client JSON from FILE. Deletes any client file left in the box's files folder |
+| `./box gws client` | Install the OAuth client: asks for its ID and secret, pasted from Google's dialog |
 
 ## Where the secrets are
 
