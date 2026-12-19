@@ -6,27 +6,41 @@ Last reorganized: 2026-12-19.
 
 ## 0. Goal
 
-**Decided 2026-12-19:** a box is an agent's gateway to one set of accounts: the browser, the files folder, and the accounts' APIs, behind one login, with every sign-in kept in the box at home.
+Finish this first, then check whether it can be built as intended (1a).
 
-What follows from it:
+**Draft, 2026-12-19:**
 
-- Google Workspace belongs in the box. An agent never holds a Google sign-in itself.
-- Other account APIs could join later the same way, as one more path behind the front door.
-- The README's opening line ("a persistent Chromium…") needs rewording.
+> A box is the one place an agent goes to act as a chosen set of signed-in accounts. It holds those accounts' sign-ins at home, and gives the agent a browser signed in to them and, where a service has one, that service's own MCP server for each account. The agent names the box, and for an API the account; nothing is left to guess, and the agent never holds a sign-in.
 
-**Decided 2026-12-19:** the repository is public, so it is for the owner and for anyone who finds it. Its documentation must be sound and clear enough for a stranger to install, run, and remove a box.
+**What it fixes, against Claude in Chrome:**
 
-What follows from it:
+- With several Chrome profiles open, the extension cannot tell which one holds the accounts that matter. A box is exactly one set of accounts, reached at its own address.
+- An agent cannot hold two connections to the same service for two accounts. The box routes to each account's MCP server by name.
 
-- Setup and teardown both count: `./box remove`, Google Workspace teardown, and the free local port are real work, not polish.
-- Anything the README describes must work; a feature that does not work yet is marked so or left out.
+**Decided:**
+
+- The box is a gateway to accounts, not only a browser.
+- It is a router for account MCP servers: calls pass through to the service's own server with that account's sign-in. The box adds no tools of its own to them.
+- workspace-mcp is dropped.
+- The repository is public, so it is for the owner and for anyone who finds it. Its documentation must be sound and clear enough for a stranger to install, run, and remove a box.
+- Setup and teardown both count; anything the README describes must work.
+
+- A box is one set of accounts, any number of them, that an agent may use together. A set to keep apart gets its own box.
+- Approvals pass through untouched. When a service asks for approval, the request reaches the agent exactly as if it were talking to the service directly, and the agent handles it as it normally would. The box never answers one.
+- Claude Code first, cloud and local. Other MCP clients may work but are not promised.
 
 **Still open:**
 
-- [ ] Which agents: Claude Code cloud sessions only, or any MCP client?
-- [ ] One agent at a time per box, or several? This decides the session lock (1b) and named logins (1c).
+- [ ] How many agent sessions at once: one holding the whole box, or one on the browser with account MCP calls open to several? Owner's instinct: the whole box. See 1b.
 - [ ] What is out of scope for good?
 - [ ] Reword the README's opening and `CLAUDE.md`'s first line to the decided goal.
+
+**Then, can it be built as intended?** Each needs a test, not an argument:
+
+- [ ] Do Google's MCP servers accept calls forwarded by the box with an account's token?
+- [ ] Does an approval request from Google's server survive the trip through the box and show up in Claude Code?
+- [ ] Do Google's MCP servers serve personal Gmail accounts?
+- [ ] Is the free tier (5,000 requests a day per project per product, shared by every account on one OAuth client) enough, and what does an agent see when it runs out?
 
 ## 1. Could change the structure or the dependencies
 
@@ -65,9 +79,24 @@ Not working yet on any box. With the goal decided, the sign-ins stay in the box,
 - [ ] Choose. Until then the README marks Google Workspace as not working yet.
 - [ ] Only if workspace-mcp stays: find out what fails today, the step and the message.
 
-### 1b. One agent at a time on the browser
+### 1b. One agent session at a time
 
-Hold `/mcp` per MCP session, with "in use since…" for others and a Release button on `/box/agent`. Needs a new proxy in front of Playwright MCP; Caddy cannot do it alone. Depends on the goal (one agent or several).
+Undecided between two scopes.
+
+**The whole box (browser and account MCP servers):**
+
+- For: one rule, easy to explain. Two sessions cannot make conflicting calls anywhere, such as both editing one document.
+- Against: the box sees separate connections (browser, files, each account's server) with nothing tying them to one session, and two sessions in one Claude environment share a login. Holding the whole box needs either one combined MCP address for everything, which means the box rewrites tool lists and stops being a plain pass-through, or a login per session.
+- Against: a session that stalls or is abandoned blocks every other use until it times out.
+- Against: it does not stop the conflict it is for. The same accounts can still be changed by the owner's own browser or any other connection to the service.
+
+**The browser only:**
+
+- For: the browser is the one thing truly shared: one screen, one focused tab. API calls are separate requests, and the services already cope with several callers.
+- For: fits a plain pass-through. `/mcp` carries a session id, so the hold needs only a small proxy in front of Playwright MCP.
+- Against: two sessions can still make conflicting API calls. The request log would show it afterwards, not prevent it.
+
+Either way: "in use since…" for others, a Release button on `/box/agent`, and release after a few idle minutes.
 
 ### 1c. Named MCP logins
 
