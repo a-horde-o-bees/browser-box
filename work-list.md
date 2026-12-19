@@ -1,0 +1,146 @@
+# Work list
+
+Open work on Browser Box, ordered by how much each item could change the project's structure and dependencies. Items leave this file when they are done or dropped.
+
+Last reorganized: 2026-12-19.
+
+## 0. Goal
+
+Finish this first, then check whether it can be built as intended (1a).
+
+**Agreed 2026-12-19:**
+
+> A box is the one place an agent goes to act as a chosen set of signed-in accounts. It holds those accounts' sign-ins at home, and gives the agent a browser signed in to them and, where a service has one, that service's own MCP server for each account. The agent names the box, and for an API the account; nothing is left to guess, and the agent never holds a sign-in.
+
+**What it fixes, against Claude in Chrome:**
+
+- With several Chrome profiles open, the extension cannot tell which one holds the accounts that matter. A box is exactly one set of accounts, reached at its own address.
+- An agent cannot hold two connections to the same service for two accounts. The box routes to each account's MCP server by name.
+
+**Decided:**
+
+- The box is a gateway to accounts, not only a browser.
+- It is a router for account MCP servers: calls pass through to the service's own server with that account's sign-in. The box adds no tools of its own to them.
+- workspace-mcp is dropped.
+- The repository is public, so it is for the owner and for anyone who finds it. Its documentation must be sound and clear enough for a stranger to install, run, and remove a box.
+- Setup and teardown both count; anything the README describes must work.
+- A box is one set of accounts, any number of them, that an agent may use together. A set to keep apart gets its own box.
+- Approvals pass through untouched. When a service asks for approval, the request reaches the agent exactly as if it were talking to the service directly, and the agent handles it as it normally would. The box never answers one.
+- Claude Code first, cloud and local. Other MCP clients may work but are not promised.
+- One agent session at a time on the browser only. Account MCP calls and the files folder stay open to several sessions.
+
+**Out of scope for good:**
+
+- Tools of the box's own for a service's API. Account MCP servers are passed through or not offered.
+- Answering, filtering, or rewriting approvals and tool calls on the way through.
+- Preventing conflicting API calls between sessions. The request log shows them.
+- Separate permissions inside a box. Any agent with the box's login reaches every account in it; a set to keep apart gets its own box.
+- Getting past CAPTCHAs, sign-in checks, or bot detection. Those go to a person with `hand_to_person`.
+- Managing the accounts themselves: adding or removing sign-ins in the browser is done in the web desktop.
+- Running anywhere but a computer at home, such as a cloud server.
+- A promise that MCP clients other than Claude Code work.
+
+**Still open:**
+
+- [x] README's opening and `CLAUDE.md`'s first line reworded to the goal.
+
+**Can it be built as intended? Yes, as far as tested (2026-12-19):**
+
+- [x] Google's MCP servers accept a call made with an account's token: Workspace and personal Gmail both, reads and writes.
+- [x] Approvals work over plain requests: the probe got Google's form for trashing a file, answered "allow once", and the file was trashed.
+- [x] Claude Code (2.1.353) speaks the protocol Google's servers need. Against a stand-in for Google's server it said it can show forms, received the form, and sent the call again with an answer. Run without a screen, its answer was "cancel".
+- [x] Playwright MCP (0.0.87) gives each connection to `/mcp` its own session id, and refuses a request with no id or an unknown one. The browser lock can be built on it.
+- [ ] What happens to a browser hold when Claude Code reconnects with a new id? Decide the idle time from that.
+
+## 1. Could change the structure or the dependencies
+
+### 1a. Account MCP servers: the pass-through
+
+Built on `claude/sweet-mccarthy-169u2n` (2026-12-19), replacing workspace-mcp. Not yet through CI, and not yet run with real accounts in a box. The README's "Account MCP servers" section describes it.
+
+**As built**
+
+- Addresses: `/accounts/<provider>/<account>/<service>`, for example `/accounts/google/me@example.com/drive`, behind the MCP login, 503 while agent access is off. The provider comes first so that others fit later without renaming.
+- The front door checks the login and hands the request to the `accounts` container (`accounts/server.py`, standard library only). It drops the box's login and headers, adds the account's token, and sends the request to the provider. Body and reply pass unchanged.
+- One exception: when the account is not approved or its token is refused, the caller gets a plain message naming the `./box accounts auth` command, not the provider's sign-in challenge.
+- The container forwards only requests the front door marked, so a web page in the box's browser cannot use it directly.
+- Sign-in happens in the box's browser, finishes at the box's localhost, and is kept only if it was given as the account asked for.
+- A client per account is supported; an installed client can be reused.
+- Commands: `./box accounts`, `add`, `auth`, `remove` (which revokes at Google). `./box update` retires the old Google Workspace settings.
+- General, built once: addresses, login check, access switch, header handling, token swap, forwarding, the refusal message, the log line per request, the volume, the commands. Per provider: sign-in, renewal, revoking, and the table of servers. Only Google's is built.
+
+**To do**
+
+- [ ] Merge pull request 24. CI passes on it.
+- [ ] Owner: run it on the test box with a real account. Add, approve, connect Claude Code, read a file, trash a file.
+- [ ] See the approval form in a real Claude Code session, cloud and local, and answer it.
+- [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: leave one account approved for 8 days.
+- [ ] What an agent sees when the daily limit runs out (5,000 requests a day per project per product; a client per account gives each account its own).
+- [ ] Offer Google's reduced address `/mcp/v1self` (fewer tools, fewer approvals) as a per-account choice, or only the full one?
+- [ ] Later, when wanted: the provider kind for servers that follow the MCP standard's sign-in, and the kind for a fixed key.
+
+**Evidence (2026-12-19)**
+
+- Google's Drive server keeps no session: each request stands alone and gets a plain JSON reply, so forwarding needs no MCP code of ours.
+- Calls made with an account's token were accepted for a Workspace account and a personal Gmail account: listing and creating files worked, and each sign-in issued a refresh token.
+- Trashing returned Google's approval form; the same call sent again with "allow once" trashed the file. Under the older MCP protocol the call is refused with error -32021 and no form.
+- Approvals use the 2026-07-28 MCP protocol: the client says on every request that it can show forms, gets a form in place of a result, and sends the call again with the answer.
+- Claude Code 2.1.353 does its side of this, tested against a stand-in for Google's server. With no screen to ask on, it answers "cancel".
+- Personal Gmail accounts: reads never ask, private writes mostly do not, sharing and sending ask, trashing always asks.
+
+**Prior art (searched 2026-12-19): keep our own forwarder**
+
+- Nothing found does all four: an address per account, the owner's Google sign-ins held and renewed with the owner's own client, a fixed login for the agent, and requests forwarded unchanged.
+- Closest: Pomerium and ToolHive hold and renew the sign-ins, but the agent must sign in to them with OAuth, which a cloud agent with one fixed header cannot do. agentgateway speaks the 2026-07-28 protocol but does not keep refresh tokens. Cloudflare's MCP portals and Nango do most of it but rename tools or put MCP code of their own in the middle, which puts Google's approval forms at risk.
+- Supports the design: Anthropic's own vault for Managed Agents keys each sign-in by server address, so one address per account is how several accounts reach today's clients. GitHub's gateway spec for agent workflows has the same shape: a route per server, a fixed agent login, no rewriting.
+- Usual name: a credential-injecting reverse proxy, or token vault, for MCP.
+- Look again at agentgateway or Pomerium if a box ever needs several users or per-agent rules.
+
+**Google's terms, from 2027-02-01** (Workspace AI Tools Addendum, `workspace.google.com/terms/ai-tools`, and the quota guide):
+
+- The Addendum: a tool that reaches Workspace data and "is or is driven by an AI Agent" must use a Google MCP server or gwscli. No exemption for personal use or for a person's own data.
+- The only carve-out is for apps used inside one Google Workspace organization, attested by its super admin. A personal Gmail account cannot use it.
+- So workspace-mcp, which calls the plain APIs, stops meeting the terms on that date. The stated consequence for plain-API agents is being held to the free tier's limits; the Addendum also lets Google restrict access.
+- A proxy counts as an access point, so the pass-through must forward openly to Google's servers and keep no user data.
+- Free tier: 5,000 requests a day per project per product, never billed.
+
+**Fallback, if the pass-through fails:** wrap gwscli, Google's official CLI, behind an MCP wrapper of our own. Allowed after 2027-02-01. Its limits: one account per operating-system user, sign-in on a changing local port, approvals on a terminal, no MCP mode, no pinned versions.
+
+### 1b. One agent session at a time on the browser
+
+Decided: the browser only. Hold `/mcp` per MCP session, with "in use since…" for others, a Release button on `/box/agent`, and release after a few idle minutes. Needs a small proxy in front of Playwright MCP; Caddy cannot do it alone.
+
+### 1c. Named MCP logins
+
+`./box mcp add|list|remove NAME`, one login per agent environment. Changes the login model and `.env`; no new dependency. Makes the request log more useful.
+
+## 2. New commands or settings, same structure
+
+- [ ] **Request log with timings.** Caddy's JSON access log plus a `./box` command to read it. Tells agent activity from person activity.
+- [ ] **Tunnel over TCP.** `--protocol http2` on `cloudflared` in `compose.yaml`. One line; decide after the lag tests.
+- [ ] **`./box remove`.** Revoke every account, stop the box, delete its volumes and tunnel, list what must be removed by hand.
+- [ ] **Setup picks a free local port.** Today a second box fails unless `BOX_LOCAL_PORT` is set by hand.
+
+## 3. Small
+
+- [ ] `./box logs` with timestamps.
+- [ ] A list of the boxes on a computer.
+- [ ] Moving a box to another address.
+- [ ] Split the account MCP servers setup and troubleshooting out of the README.
+
+## Investigations
+
+- [ ] **Web desktop freezes through the address.** Leading explanation, unproven: the home upload stalls, and the tunnel's QUIC connections all drop and re-register. Test plan: four two-minute runs on the test box (desktop at the address or localhost or closed, agent idle or working) while watching ping, round-trip time, `docker stats`, and the tunnel log. Needs the test box up.
+
+## Owner's to-do (home computer)
+
+- [ ] Update the main box: `./box update` in `~/browser-box`.
+- [ ] Finish the test box in `~/browserbox-test`: `git fetch origin && git checkout main && git pull`, then `./box setup`. On 2026-12-19 its address still answered 502. Done when `./box status` shows the public address as `401 (up)`.
+
+## Decided
+
+- Caddy stays the front door.
+- The web desktop starts at 30 fps.
+- Google accounts in the browser are managed in the web desktop, not by `./box`.
+- Cloudflare Access emails are managed in the Cloudflare dashboard.
+- No hardware encoding on this host (Docker on WSL2).

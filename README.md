@@ -1,13 +1,13 @@
 # Browser Box
 
-A persistent Chromium for one set of web accounts, run in Docker on a computer at home. People use it through a web desktop; AI agents such as Claude Code use it through MCP. Its sign-ins stay out of your own Chrome profiles, and only an agent holding the box's MCP login can reach it.
+The one place an AI agent goes to act as a chosen set of your signed-in accounts. A box runs in Docker on a computer at home and holds those accounts' sign-ins there. It gives an agent such as Claude Code a Chromium signed in to them and, for Google accounts, Google's own MCP servers for each account. People use the same browser through a web desktop. The sign-ins stay out of your own Chrome profiles, the agent never holds one, and only an agent with the box's MCP login can reach it.
 
 With that one login, an agent gets:
 
 - **The browser** (`/mcp`): Playwright MCP, driving the same Chromium you see.
 - **A hand-over tool** (`/box/mcp`): `hand_to_person` brings a tab to the front and gives you a link, for CAPTCHAs, sign-ins, and final submits.
 - **A files folder** (`/box/files`): files in and out of the browser's downloads and uploads.
-- **Google Workspace** (`/gws/mcp`, optional): Drive, Docs, and Sheets through Google's APIs, for the accounts you approve.
+- **Account MCP servers** (`/accounts/...`, optional): Google's own MCP servers for Drive, Docs, Sheets, and more, one address per account and service, for the accounts you approve.
 
 Each box starts as a fresh browser and keeps its sign-ins across restarts and updates. For another set of accounts, run another box.
 
@@ -22,10 +22,10 @@ AI agent ─────── Cloudflare ───┘         ├─ /box/agent
                  Tunnel                  ├─ /mcp (MCP login) ─ Playwright MCP ──────────────────┤
                                          ├─ /box/mcp (MCP login) ─ hand_to_person ──────────────┤
                                          ├─ /box/files (MCP login) ─ files folder ──────────────┘
-                                         └─ /gws/mcp (MCP login) ───────── Google Workspace MCP, every account (optional)
+                                         └─ /accounts/... (MCP login) ─ accounts container ── each account's own MCP servers at its provider (optional)
 ```
 
-- **Containers:** the box; `cloudflared`, which connects out to Cloudflare, so no router changes or open ports; and `gws`, once you add a Google Workspace account. `./box setup --local-only` leaves out the tunnel.
+- **Containers:** the box; `cloudflared`, which connects out to Cloudflare, so no router changes or open ports; and `accounts`, once you add an account with MCP servers of its own. `./box setup --local-only` leaves out the tunnel.
 - **Address:** `browserbox-<name>.<domain>`, on a domain in your Cloudflare account. Setup adds only that one DNS record.
 - **People** open `http://localhost:8080` on the box's computer, or the address from anywhere, phones included.
 - **Agents** use the address with the MCP login: in Claude Code on the web, as the environment's network secret for the address; elsewhere, as a header.
@@ -86,7 +86,7 @@ AI agent ─────── Cloudflare ───┘         ├─ /box/agent
 4. **Check it:** open `http://localhost:8080` on that computer (on Windows, in a Windows browser), or the address from elsewhere, and sign in with the desktop login.
 5. **Make the address private** (recommended). Otherwise anyone who learns the address reaches the login prompt. Cloudflare Access, free for up to 50 people, adds an email check. In the Cloudflare dashboard, under *Zero Trust → Access controls → Applications*:
    1. *Create new application → Self-hosted and private → Add public hostname*, with the box's address and no path. Add a policy with *Action: Allow* and an *Include* rule of *Emails*, listing the people who use the box.
-   2. Create a second application the same way for the agents' paths: the box's address with the paths `mcp`, `box/mcp`, `box/files`, `box/boot-log`, and `gws/mcp`. Give it a policy with *Action: Bypass* and *Include: Everyone*. Agents cannot answer the email check, and these paths still need the MCP login.
+   2. Create a second application the same way for the agents' paths: the box's address with the paths `mcp`, `box/mcp`, `box/files`, `box/boot-log`, and `accounts`. Give it a policy with *Action: Bypass* and *Include: Everyone*. Agents cannot answer the email check, and these paths still need the MCP login.
 
    The address then asks for a code sent to your email, then for the desktop login. To add or remove people later, edit the first application's policy.
 6. **Check the box keeps its identity,** before adding accounts. Restart the box and the computer a few times over a few days. After each start, `./box status` should show the same `volume_created`, `profile_present=yes` after the first, and your home address.
@@ -94,9 +94,9 @@ AI agent ─────── Cloudflare ───┘         ├─ /box/agent
    1. **Turn agent access off,** at `https://<address>/box/agent` (desktop login; works on a phone) or with `./box agent off`. Google has refused sign-ins from browsers open to automation. Chromium restarts and reopens its tabs.
    2. **Sign in, in the web desktop.** Set Chromium to *Continue where you left off*, then sign in to each account on its website. For Google, sign in at `gmail.com`, and add more accounts with your picture, then *Add another account*. Signing in to Chromium itself (sync) and *Add profile* are turned off, so everything stays in the one profile the agent uses. Password-manager extensions from the Chrome Web Store work; set the auto-lock to suit restarts.
    3. **Turn agent access back on,** with the same switch or `./box agent on`.
-8. **Connect an agent.** Setup writes `agent-handoff.md` in the box's folder; `./box handoff` writes it again, for example after adding Google Workspace. It holds no password. Give it to an agent in a session for the repository the box serves: it explains the box, the MCP servers to add, the rules, and how to get the MCP login without it appearing in a chat. If that repository is public, it also says how to keep the address out of it. On Windows, `explorer.exe .` opens the folder.
+8. **Connect an agent.** Setup writes `agent-handoff.md` in the box's folder; `./box handoff` writes it again, for example after adding an account's MCP servers. It holds no password. Give it to an agent in a session for the repository the box serves: it explains the box, the MCP servers to add, the rules, and how to get the MCP login without it appearing in a chat. If that repository is public, it also says how to keep the address out of it. On Windows, `explorer.exe .` opens the folder.
 
-   In Claude Code on the web, Claude asks you to save the MCP login in a secure form, as the environment's network secret for the box's address, and adds to `.mcp.json`: `browser-box` (`/mcp`), `browser-box-person` (`/box/mcp`), and `gws` (`/gws/mcp`) if set up. Other MCP clients send the MCP login as an `Authorization` header; the file says how.
+   In Claude Code on the web, Claude asks you to save the MCP login in a secure form, as the environment's network secret for the box's address, and adds to `.mcp.json`: `browser-box` (`/mcp`), `browser-box-person` (`/box/mcp`), and one entry for each account server, if set up. Other MCP clients send the MCP login as an `Authorization` header; the file says how.
 
    Then, from a session in that repository, check that the agent can list tabs, open pages, and use each account without Google asking to verify.
 
@@ -116,42 +116,44 @@ The box has one files folder, `/config/box/mcp-output/files` in the profile volu
 
 Nothing else on the computer is reachable this way. The agent's tool output (page snapshots, screenshots, console logs) in `/config/box/mcp-output` is deleted after 14 days; set `BOX_KEEP_DAYS` in `.env` to change that. Files in the files folder stay until you delete them, or until `./box clean [DAYS]` deletes those older than 14 days (or `DAYS`). Boxes set up before the files folder existed kept downloads in `/config/Downloads`; move or delete them in the web desktop's file manager.
 
-## Google Workspace (optional)
+## Account MCP servers (optional)
 
-An MCP server for Drive, Docs, and Sheets through Google's APIs, for the Google accounts you choose. It is [workspace-mcp](https://github.com/taylorwilsdon/google_workspace_mcp), every package pinned by hash, in its own container (`gws`) with no port of its own. Agents reach it at `/gws/mcp` with the MCP login, while agent access is on. One server serves every account; each tool call names the account in `user_google_email`. Each account is approved once, in the box's browser, and its refresh token stays in the `<name>-gws` volume and renews itself.
+Some services run MCP servers of their own. Google does, for Drive, Docs, Sheets, Slides, Gmail, Calendar, and Tasks. The box passes an agent's calls through to them for the accounts you choose, so an agent can use two accounts at the same service without holding a sign-in for either.
 
-1. **Make an OAuth client in Google Cloud,** once per box, signed in as an account that will use it. Use your own browser, not the box's: agents can read the box's screen, and step 4 shows the client's secret. At [console.cloud.google.com](https://console.cloud.google.com):
-   1. Create a project, such as `browser-box-mcp`.
-   2. Under *APIs & Services → Library*, enable the **Google Drive API**, **Google Docs API**, and **Google Sheets API**.
-   3. Under *Google Auth Platform*, choose *Get started*: an app name, a support email, and **Audience: Internal**, which admits only your organization's accounts and needs no review by Google. A personal Gmail account must choose External, add itself as a test user, and *Publish app*; in *Testing*, Google ends the sign-in after 7 days.
-   4. Under *Clients*, *Create client*, with **Application type: Desktop app**. Keep the dialog that follows open: it is the only place Google shows the secret. (If it closed, open the client, choose *Add secret*, and delete the old secret once the box works.)
-2. **Install the client, then add each account,** on the box's computer:
+**Status:** new. Tested against a stand-in for Google and, outside the box, against Google's Drive server with a Google Workspace account and a personal Gmail account. Not yet run with real accounts inside a box.
 
-   ```bash
-   cd ~/browser-box && ./box gws client
-   ```
+- **Addresses:** one per account and service, `/accounts/<provider>/<account>/<service>`, such as `/accounts/google/me@example.com/drive`. They need the MCP login and answer 503 while agent access is off. Google is the only provider so far.
+- **A pass-through:** the tools, replies, and approval requests are Google's own. The `accounts` container drops the box's login, adds that account's Google token, and sends the request on. It does not read, change, or keep what passes.
+- **Approvals:** when Google asks for approval of an action, such as sharing or trashing a file, the request reaches the agent as it would from Google directly. Claude Code shows it to the person at that session. This needs Claude Code 2.1.274 or later.
+- **Sign-ins:** each account is approved once, in the box's browser. Its refresh token stays in the `<name>-accounts` volume, apart from the browser, and renews itself.
 
-   Paste the client ID and secret from Google's dialog; the secret is not shown as you paste. They go into the `<name>-gws` volume only, never the browser or the files folder, and no file holding the secret is left behind. Then, for each account:
+To add a Google account:
+
+1. **Add it,** on the box's computer:
 
    ```bash
-   ./box gws add me@example.com
+   cd ~/browser-box && ./box accounts add google me@example.com
    ```
 
-   The first account restarts the browser once, which reopens its tabs.
-3. **Approve each account,** once. The account must be signed in to Google in the box's browser (Install, step 7). Then
+   That gives it Drive, Docs, and Sheets. To choose, name the services: any of `drive docs sheets slides gmail calendar tasks`. The first account restarts the browser once, which reopens its tabs.
+2. **Make its OAuth client,** when the command asks for one. Use your own browser, not the box's: agents can read the box's screen. Signed in to Google as that account, open the link the command shows, choose or create a project, keep **Use this client for an AI-powered agent** selected, and create the client. Paste its ID and secret at the prompt; the secret is not shown. They go into the `<name>-accounts` volume only, and no file holding the secret is left behind.
+
+   A client made this way serves only the account that made it, so each account gets its own. A Desktop client made in a Google Workspace organization with *Audience: Internal* serves that organization's accounts: for the next one, paste its ID and leave the secret empty.
+3. **Approve the account,** once. It must be signed in to Google in the box's browser (Install, step 7). Then
 
    ```bash
-   ./box gws auth me@example.com
+   ./box accounts auth google me@example.com
    ```
 
-   opens Google's approval page in the box's browser. There, choose the account, check the access listed, and choose *Allow*. `./box gws` then shows the account as approved. An agent can do this step up to the approval page and hand that page to you.
-4. **Connect the agent:** `./box handoff` adds the server to `agent-handoff.md`. In `.mcp.json` it is one more entry, with the same login: `"gws": { "type": "http", "url": "https://<address>/gws/mcp" }`.
+   opens Google's approval page in the box's browser. There, choose the account, check the access listed, and choose *Allow*. The link works for ten minutes, and only in the box's browser, because Google sends it back to the box's own `localhost`. An approval given as a different account is not kept.
+4. **Connect the agent:** `./box handoff` adds each address to `agent-handoff.md` as an entry for `.mcp.json`, with the same login.
 
-- **What it can do:** act as any approved account on its Drive (shared drives included), Docs, and Sheets. Tools that change who a file is shared with are left out; set `BOX_GWS_DISABLED_TOOLS=` (empty) in `.env` to offer them, or list other tools to leave out. `BOX_GWS_TOOLS` adds services such as `gmail` or `calendar` once their APIs are enabled; approve each account again afterwards.
-- **Adding an account later:** steps 2 (`./box gws add`) and 3. An Internal client serves only its organization; for a personal Gmail account, switch the project's audience to External and add the account as a test user.
-- **The approval link works only in the box's browser,** because Google sends it back to the box's own `localhost`.
-- **Removing an account:** `./box gws remove EMAIL` deletes its stored sign-in. To end Google's side too, remove the app at [myaccount.google.com/connections](https://myaccount.google.com/connections) while signed in as that account. A Google Workspace admin can also block or limit the client in the Admin console.
-- **"Google authentication is needed"** from a tool means the approval was never given, was withdrawn, or the account's password changed: run `./box gws auth EMAIL` again.
+- **What an agent can do** is what Google's servers offer for the access you approved. For Drive that is reading everything the account can, and changing only files made or opened through the server.
+- **Adding a service later:** `./box accounts add google me@example.com gmail`, then approve the account again.
+- **Removing an account:** `./box accounts remove google me@example.com` ends its sign-in at Google and deletes it from the box, with its OAuth client if no other account uses it. To delete the client at Google too, use Google Cloud console, *Google Auth Platform → Clients*.
+- **"The browser box cannot use the google account…"** from a call means the approval was never given, ended, or does not cover that service: run the `./box accounts auth` command the message names.
+- **Limits:** Google allows 5,000 requests a day for each project and service at no charge, and refuses calls past that until the next day.
+- **Boxes that had the earlier Google Workspace server** (`./box gws`): it is gone. `./box update` clears its settings; add each account again as above, then delete its volume with `docker volume rm <name>-gws`.
 
 ## Commands
 
@@ -167,10 +169,10 @@ An MCP server for Drive, Docs, and Sheets through Google's APIs, for the Google 
 | `./box update [FILE]` | Get the newest recipe (or a downloaded `browser-box.tar.gz`), rebuild, restart |
 | `./box logs` | Follow the logs |
 | `./box clean [DAYS]` | Delete agent tool output and files-folder files older than DAYS days (14) |
-| `./box gws` | The Google Workspace server's address, its accounts and whether each is approved, and its OAuth client |
-| `./box gws add EMAIL`, `./box gws remove EMAIL` | Add an account, or remove one and its stored sign-in |
-| `./box gws auth EMAIL` | Open Google's approval page for that account in the box's browser |
-| `./box gws client` | Install or replace the OAuth client: asks for its ID and secret, pasted from Google's dialog |
+| `./box accounts` | The accounts with MCP servers, their addresses, whether each is approved, and its OAuth client |
+| `./box accounts add google EMAIL [SERVICE...]` | Add an account or more of its services; asks for its OAuth client |
+| `./box accounts auth google EMAIL` | Open Google's approval page for that account in the box's browser |
+| `./box accounts remove google EMAIL` | End the account's sign-in at Google and delete it from the box |
 
 ## Where the secrets are
 
@@ -179,7 +181,7 @@ An MCP server for Drive, Docs, and Sheets through Google's APIs, for the Google 
 | Browser sign-ins | `<name>-profile` volume | The thing to protect. Readable by anyone who can use Docker on that computer |
 | Desktop and MCP logins | Your password manager (and the text file, if setup made one); the MCP login also wherever an agent keeps it | The box keeps only one-way hashes, in `.env` |
 | Tunnel credentials | `<name>-tunnel` volume | Never in the folder |
-| Google Workspace OAuth client and sign-ins | `<name>-gws` volume | One refresh token per account, readable only by the `gws` container. Never in the folder |
+| Accounts' OAuth clients and sign-ins | `<name>-accounts` volume | One refresh token per account, readable only by the `accounts` container. Never in the folder |
 | Cloudflare sign-in | Nowhere | Made during setup or `new-tunnel`, deleted right after |
 
 The box restarts after a reboot with no one present, so what it needs at start sits in volumes on that computer. Turn on the computer's disk encryption (FileVault on macOS; BitLocker, or *Device encryption* on Windows Home) to protect them at rest.
@@ -191,8 +193,8 @@ The box restarts after a reboot with no one present, so what it needs at start s
 | Desktop login | `./box new-secrets desktop` | Nothing in the browser |
 | MCP login | `./box new-secrets mcp`, then give the agent the new one (in Claude Code on the web, the environment's network secret) | Nothing in the browser |
 | Tunnel credentials, or a leak suspected | `./box new-tunnel` (one Cloudflare sign-in) | Old tunnel deleted; same address; the agent's settings unchanged |
-| The folder | Get the box again, copy `.env.example` to `.env`, set the same `BOX_NAME` and `BOX_HOSTNAME`, run `./box setup` | Finds the volumes: the same browser and tunnel; new logins. Add Google Workspace accounts again with `./box gws add` |
-| The `<name>-gws` volume | `./box gws client`, then `./box gws auth EMAIL` for each account | Nothing in the browser |
+| The folder | Get the box again, copy `.env.example` to `.env`, set the same `BOX_NAME` and `BOX_HOSTNAME`, run `./box setup` | Finds the volumes: the same browser and tunnel; new logins. Add accounts' MCP servers again with `./box accounts add` |
+| The `<name>-accounts` volume | `./box accounts add` and `./box accounts auth` for each account | Nothing in the browser |
 | The profile volume | Sign in to the accounts again | A new browser to Google |
 
 ## If something goes wrong
@@ -218,10 +220,10 @@ Start with `./box status`, then `./box logs`.
 
 This deletes the box's sign-ins for good.
 
-1. In the box's folder, `./box down`.
-2. Delete its volumes, where `<name>` is `BOX_NAME` in `.env`: `docker volume rm <name>-profile <name>-tunnel <name>-gws`.
-3. In the Cloudflare dashboard, delete the tunnel named `<name>` (*Networks → Tunnels*), the DNS record for its address, and its Access applications if you made them.
-4. If it used Google Workspace: remove the app at [myaccount.google.com/connections](https://myaccount.google.com/connections) for each account, and delete the OAuth client, or its project, in Google Cloud console.
+1. In the box's folder, for each account with MCP servers: `./box accounts remove google EMAIL`, which ends its sign-in at Google. Then delete each OAuth client, or its project, in Google Cloud console.
+2. `./box down`.
+3. Delete its volumes, where `<name>` is `BOX_NAME` in `.env`: `docker volume rm <name>-profile <name>-tunnel <name>-accounts`.
+4. In the Cloudflare dashboard, delete the tunnel named `<name>` (*Networks → Tunnels*), the DNS record for its address, and its Access applications if you made them.
 5. Delete the folder, the logins in your password manager, and the MCP login and `.mcp.json` entries wherever an agent used them.
 
 ## Keeping Google from seeing a new device
@@ -261,7 +263,7 @@ The box gives these to the agent itself, as the instructions of its `browser-box
 ## Security notes
 
 - Anyone with the desktop login controls every account signed in to the box, and the desktop includes a terminal with root access inside the container. Treat that login as the keys to all of them.
-- The MCP login drives the browser, reads and replaces what is in the files folder (your downloads included), and, with Google Workspace, reads and edits each approved account's Drive, Docs, and Sheets, all while agent access is on.
+- The MCP login drives the browser, reads and replaces what is in the files folder (your downloads included), and, with account MCP servers, does whatever each approved account's servers allow, such as reading its Drive, all while agent access is on.
 - Without Cloudflare Access (Install, step 5), the address is public and guarded only by the two logins, 40 random characters each. Access also keeps everyone else from reaching the login prompt.
 - The switch page accepts a change only from itself, so another website cannot use a remembered desktop login to flip it.
 - Chromium's debugging port listens only inside the container, and only while agent access is on. The helper behind `/box/agent`, `/box/mcp`, and `/box/files` listens on a private socket that the browser cannot reach.
@@ -273,17 +275,17 @@ The box gives these to the agent itself, as the instructions of its `browser-box
 |---|---|
 | `box` | Sets up and runs everything |
 | `Dockerfile` | linuxserver.io Chromium web desktop + Playwright MCP + Caddy |
-| `compose.yaml` | The box, its tunnel, and the `gws` container; the volumes; the local port, bound to this computer only |
+| `compose.yaml` | The box, its tunnel, and the `accounts` container; the volumes; the local port, bound to this computer only |
 | `.env.example` | Template for `.env`, which `./box setup` fills in and git ignores |
-| `gws/` | The Google Workspace container: its image, the hash-pinned workspace-mcp packages, and `run`, which starts the server for the listed accounts |
+| `accounts/` | The accounts container: its image; `server.py`, which forwards each account's MCP calls to its provider with that account's token and finishes sign-ins; and `mock-google.py`, a stand-in for Google that the tests use |
 | `root/usr/bin/wrapped-chromium` | Starts Chromium with the persistent profile; debugging port on 127.0.0.1 only while agent access is on; starts it again when the access switches |
 | `root/etc/chromium/policies/managed/browser-box.json` | Turns off Chromium's own sign-in (sync) and *Add profile*; sets the download folder to the files folder |
 | `root/usr/bin/box-agent` | Turns agent access on or off (kept in the profile volume) and restarts Chromium to match |
 | `root/usr/bin/box-clean` | Deletes agent tool output, and with `--files` files-folder files, older than a number of days |
 | `root/usr/local/lib/box/helper.js` | The switch page at `/box/agent`, the `hand_to_person` tool at `/box/mcp`, and the files folder at `/box/files` |
-| `root/etc/caddy/Caddyfile` | Front door: `/mcp`, `/box/mcp`, `/box/files`, `/box/boot-log`, and `/gws/mcp` need the MCP login, everything else the desktop login, each checked against its hash |
-| `root/custom-cont-init.d/` | Start-up steps: the per-start identity line, the front door's Google Workspace route and OAuth callback, and the files folder |
+| `root/etc/caddy/Caddyfile` | Front door: `/mcp`, `/box/mcp`, `/box/files`, `/box/boot-log`, and `/accounts/` need the MCP login, everything else the desktop login, each checked against its hash |
+| `root/custom-cont-init.d/` | Start-up steps: the per-start identity line, the front door's route to the accounts container and its sign-in callback, and the files folder |
 | `root/custom-services.d/` | Runs Caddy, Playwright MCP (only while agent access is on), the helper, and the daily cleanup of agent tool output |
-| `smoke-test.sh` | Runs a throwaway copy of an image and checks the logins, agent access to Chromium, the hand-over tool, the files folder, the cleanup, the access switch, restart persistence, and that no password lands on the volume |
+| `smoke-test.sh` | Runs a throwaway copy of an image and checks the logins, agent access to Chromium, the hand-over tool, the files folder, the cleanup, the account pass-through against a stand-in for Google, the access switch, restart persistence, and that no password lands on the volume |
 | `box-release` | Only in the download: where and when it was packaged |
 | `.github/workflows/test.yml` | Packages the box, tests the unpacked package, and on `main` publishes it as the latest release |

@@ -1,6 +1,6 @@
 # Runs the browser box, and its Cloudflare Tunnel when one is set up.
 # Use ./box rather than calling this directly; it writes the .env this
-# reads and creates both volumes. See README.md.
+# reads and creates the volumes. See README.md.
 
 name: ${BOX_NAME:?run ./box setup first}
 
@@ -23,9 +23,10 @@ services:
       BOX_LOCAL_PORT: ${BOX_LOCAL_PORT:-8080}
       # Days to keep agent tool output before the daily cleanup deletes it.
       BOX_KEEP_DAYS: ${BOX_KEEP_DAYS:-14}
-      # Google Workspace accounts, "email,...": when set, the front door
-      # routes /gws/mcp to the gws container (empty = none).
-      BOX_GWS_ACCOUNTS: ${BOX_GWS_ACCOUNTS:-}
+      # Accounts with MCP servers of their own,
+      # "provider/account/service+service,...": when set, the front door
+      # routes /accounts/ to the accounts container (empty = none).
+      BOX_ACCOUNTS: ${BOX_ACCOUNTS:-}
       # The web desktop's starting frame rate. The stream is encoded on the
       # CPU and leaves home on the upload; 30 halves both against Selkies'
       # 60. A rate picked in the sidebar is remembered by that browser for
@@ -52,22 +53,20 @@ services:
     depends_on:
       - browser
 
-  # Started only when COMPOSE_PROFILES includes gws (./box gws add does
-  # this): one Google Workspace MCP server for every account, reached only
-  # through the browser container's front door, never a port of its own.
-  gws:
-    build: ./gws
-    image: ${BOX_NAME}-gws:local
-    profiles: [gws]
+  # Started only when COMPOSE_PROFILES includes accounts (./box accounts
+  # add does this): forwards each account's MCP calls to its provider with
+  # that account's token. Reached only through the browser container's
+  # front door, never a port of its own.
+  accounts:
+    build: ./accounts
+    image: ${BOX_NAME}-accounts:local
+    profiles: [accounts]
     restart: unless-stopped
     environment:
       TZ: ${TZ:-UTC}
-      BOX_GWS_ACCOUNTS: ${BOX_GWS_ACCOUNTS:-}
-      BOX_GWS_TOOLS: ${BOX_GWS_TOOLS:-drive docs sheets}
-      # Sharing changes are off unless .env says otherwise.
-      BOX_GWS_DISABLED_TOOLS: ${BOX_GWS_DISABLED_TOOLS-manage_drive_access,set_drive_file_permissions}
+      BOX_ACCOUNTS: ${BOX_ACCOUNTS:-}
     volumes:
-      - gws:/data
+      - accounts:/data
 
 # All external, so no compose command can delete them; ./box creates them.
 volumes:
@@ -79,7 +78,7 @@ volumes:
   tunnel:
     external: true
     name: ${BOX_NAME}-tunnel
-  # The Google Workspace server's OAuth client and stored sign-ins.
-  gws:
+  # The accounts container's OAuth clients and stored sign-ins.
+  accounts:
     external: true
-    name: ${BOX_NAME}-gws
+    name: ${BOX_NAME}-accounts

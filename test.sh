@@ -30,7 +30,7 @@ step() { printf '\n==> %s\n' "$*"; }
 cleanup() {
   if [ "${FAST}" = 0 ] && [ -f "${UNPACKED}/.env" ]; then
     (cd "${UNPACKED}" && ./box down >/dev/null 2>&1) || true
-    docker volume rm -f "${TEST_NAME}-profile" "${TEST_NAME}-tunnel" "${TEST_NAME}-gws" >/dev/null 2>&1 || true
+    docker volume rm -f "${TEST_NAME}-profile" "${TEST_NAME}-tunnel" "${TEST_NAME}-accounts" >/dev/null 2>&1 || true
   fi
   rm -rf "${WORK}"
 }
@@ -58,16 +58,19 @@ tar -xzf "${PACKAGE}" -C "${WORK}"
 cd "${UNPACKED}"
 
 step "Lint"
-for f in box smoke-test.sh gws/run root/usr/bin/box-agent root/usr/bin/box-clean root/usr/bin/wrapped-chromium \
+for f in box smoke-test.sh root/usr/bin/box-agent root/usr/bin/box-clean root/usr/bin/wrapped-chromium \
          root/custom-services.d/* root/custom-cont-init.d/*; do
   bash -n "${f}"
 done
-shellcheck box smoke-test.sh gws/run
+shellcheck box smoke-test.sh
 shellcheck -s bash root/usr/bin/box-agent root/usr/bin/box-clean root/usr/bin/wrapped-chromium \
   root/custom-services.d/* root/custom-cont-init.d/*
 node --check root/usr/local/lib/box/helper.js
+python3 -c 'import ast, sys
+for name in sys.argv[1:]:
+    ast.parse(open(name).read(), name)' accounts/server.py accounts/mock-google.py
 bash -n "${SELF}" && shellcheck "${SELF}"
-echo "ok - scripts parse and pass shellcheck; helper.js parses"
+echo "ok - scripts parse and pass shellcheck; helper.js and the accounts programs parse"
 
 if [ "${FAST}" = 1 ]; then
   step "Fast checks passed (no build, smoke test, or ./box run)"
@@ -76,10 +79,10 @@ fi
 
 step "Build a test copy"
 docker build --pull -t browser-box:test .
-docker build --pull -t browser-box-gws:test gws
+docker build --pull -t browser-box-accounts:test accounts
 
 step "Smoke test it (no accounts, discarded afterwards)"
-./smoke-test.sh browser-box:test browser-box-gws:test
+./smoke-test.sh browser-box:test browser-box-accounts:test
 
 step "Run ./box the way a person would (local-only, discarded afterwards)"
 sed -e "s/^BOX_NAME=.*/BOX_NAME=${TEST_NAME}/" -e "s/^BOX_LOCAL_PORT=.*/BOX_LOCAL_PORT=${TEST_PORT}/" \
@@ -96,32 +99,32 @@ STATUS="$(./box status)"; grep -q 'Agent access: *off' <<<"${STATUS}"
 ./box agent on
 STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
 ./box clean 14
-# Google Workspace: an account; its made-up OAuth client pasted through a
-# pipe the way a person pastes it at the prompt, after a bad one and a file
-# argument are refused; a download in the files folder is left alone; its
-# approval page.
-./box gws add One@Example.com </dev/null
-printf '%s' '{"installed":{"client_id":"123-download.apps.googleusercontent.com"}}' \
-  | docker compose --env-file .env exec -T browser sh -c 'cat > /config/box/mcp-output/files/client_secret_123-download.json'
-if printf '123-selftest.apps.googleusercontent.com\nnot a secret!\n' | ./box gws client >/dev/null 2>&1; then
+# Account MCP servers: an account; its made-up OAuth client pasted through
+# a pipe the way a person pastes it at the prompt, after a bad one is
+# refused; its approval page; a service added; removal.
+OUT="$(./box accounts add google One@Example.com </dev/null)"; grep -q "No OAuth client yet" <<<"${OUT}"
+if printf '123-selftest.apps.googleusercontent.com\nnot a secret!\n' | ./box accounts add google one@example.com >/dev/null 2>&1; then
   echo "FAIL: a malformed client secret was accepted"; exit 1
 fi
-if ./box gws client /dev/null </dev/null >/dev/null 2>&1; then
-  echo "FAIL: ./box gws client took a file"; exit 1
+if ./box accounts add github someone </dev/null >/dev/null 2>&1; then
+  echo "FAIL: an unknown provider was accepted"; exit 1
 fi
-OUT="$(printf '123-selftest.apps.googleusercontent.com\nGOCSPX-selftest_secret\n' | ./box gws client 2>&1)"
-if grep -q GOCSPX <<<"${OUT}"; then echo "FAIL: ./box gws client printed the secret"; exit 1; fi
-docker compose --env-file .env exec -T browser test -s /config/box/mcp-output/files/client_secret_123-download.json
-docker compose --env-file .env exec -T browser rm -f /config/box/mcp-output/files/client_secret_123-download.json
-docker run --rm --entrypoint sh -v "${TEST_NAME}-gws:/v" "${TEST_NAME}:local" -c 'grep -q "\"client_secret\":\"GOCSPX-selftest_secret\"" /v/client_secret.json && [ "$(stat -c %a /v/client_secret.json)" = 600 ]'
-OUT="$(./box gws auth one@example.com)"; grep -q "approval page is open in the box" <<<"${OUT}"
-OUT="$(./box gws)"; grep -q "one@example.com" <<<"${OUT}" && grep -q "not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
-grep -q '^COMPOSE_PROFILES=gws$' .env
-./box handoff; grep -q "http://localhost:${TEST_PORT}/gws/mcp" agent-handoff.md
-./box gws remove one@example.com
-grep -q '^BOX_GWS_ACCOUNTS=$' .env && grep -q '^COMPOSE_PROFILES=$' .env
+OUT="$(printf '123-selftest.apps.googleusercontent.com\nGOCSPX-selftest_secret\n' | ./box accounts add google one@example.com 2>&1)"
+if grep -q GOCSPX <<<"${OUT}"; then echo "FAIL: ./box accounts add printed the secret"; exit 1; fi
+docker run --rm --entrypoint sh -v "${TEST_NAME}-accounts:/v" "${TEST_NAME}:local" -c 'f=/v/clients/123-selftest.apps.googleusercontent.com.json; grep -q "GOCSPX-selftest_secret" "$f" && [ "$(stat -c %a "$f")" = 600 ]'
+OUT="$(./box accounts auth google one@example.com)"; grep -q "approval page is open in the box" <<<"${OUT}"
+OUT="$(./box accounts)"; grep -q "one@example.com: not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
+grep -q '^COMPOSE_PROFILES=accounts$' .env
+./box handoff; grep -q "http://localhost:${TEST_PORT}/accounts/google/one@example.com/drive" agent-handoff.md
+./box accounts add google one@example.com gmail </dev/null
+grep -q '^BOX_ACCOUNTS=google/one@example.com/drive+docs+sheets+gmail$' .env
+OUT="$(./box accounts remove google one@example.com)"; grep -q "Removed one@example.com" <<<"${OUT}"
+grep -q '^BOX_ACCOUNTS=$' .env && grep -q '^COMPOSE_PROFILES=$' .env
+# A box from before account MCP servers: its old setting is cleared on update.
+echo 'BOX_GWS_ACCOUNTS=old@example.com' >> .env
 ./box new-secrets mcp </dev/null
-./box update "${PACKAGE}"
+OUT="$(./box update "${PACKAGE}")"; grep -q "Google Workspace has moved" <<<"${OUT}"
+grep -q '^BOX_GWS_ACCOUNTS=$' .env
 ./box down
 
 step "All tests passed"

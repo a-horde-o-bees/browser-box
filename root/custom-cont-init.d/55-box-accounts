@@ -1,0 +1,61 @@
+#!/usr/bin/with-contenv bash
+# Account MCP servers (the accounts container: a pass-through to each
+# account's own MCP servers, for the accounts in BOX_ACCOUNTS). Writes the
+# front door's routes for it before Caddy starts:
+#  - /accounts/<provider>/<account>/<service>, with the MCP login, refused
+#    while agent access is off;
+#  - http://127.0.0.1:8701/oauth/callback, inside this container only, so
+#    that when the owner approves an account in the box's Chromium, the
+#    provider's redirect back reaches the accounts container.
+# With no accounts both files stay empty and nothing is routed.
+
+ROUTES=/etc/caddy/accounts-routes.caddy
+CALLBACKS=/etc/caddy/accounts-callbacks.caddy
+UPSTREAM="${BOX_ACCOUNTS_UPSTREAM:-accounts}"
+PORT=8701
+
+: > "${ROUTES}"
+: > "${CALLBACKS}"
+
+if [ -n "$(printf '%s' "${BOX_ACCOUNTS:-}" | tr -d '[:space:],')" ]; then
+  # X-Box-Front tells the accounts container the request came through this
+  # login check; it forwards nothing without it, and a web page in the
+  # box's browser cannot set it.
+  cat > "${ROUTES}" <<ROUTE
+handle /accounts/* {
+	basic_auth {
+		mcp {\$BOX_MCP_HASH}
+	}
+	respond @agent_off "Agent access is off." 503
+	reverse_proxy ${UPSTREAM}:${PORT} {
+		header_up X-Box-Front 1
+		flush_interval -1
+	}
+}
+ROUTE
+  cat > "${CALLBACKS}" <<CALLBACK
+# The provider's redirect after the owner approves an account in the box.
+http://127.0.0.1:${PORT} {
+	bind 127.0.0.1
+	handle /oauth/callback {
+		reverse_proxy ${UPSTREAM}:${PORT} {
+			header_up -X-Box-Front
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+CALLBACK
+  echo "[box] Account MCP servers for ${BOX_ACCOUNTS}: /accounts/" >&2
+fi
+
+# Caddy refuses account requests while this marker exists; box-agent
+# keeps it in step with the switch.
+mkdir -p /config/box
+if [ "$(cat /config/box/agent-access 2>/dev/null || echo on)" = off ]; then
+  touch /config/box/agent-off
+  chown abc:abc /config/box/agent-off
+else
+  rm -f /config/box/agent-off
+fi
