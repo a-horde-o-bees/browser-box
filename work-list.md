@@ -8,7 +8,7 @@ Last reorganized: 2026-12-19.
 
 Finish this first, then check whether it can be built as intended (1a).
 
-**Draft, 2026-12-19:**
+**Agreed 2026-12-19:**
 
 > A box is the one place an agent goes to act as a chosen set of signed-in accounts. It holds those accounts' sign-ins at home, and gives the agent a browser signed in to them and, where a service has one, that service's own MCP server for each account. The agent names the box, and for an API the account; nothing is left to guess, and the agent never holds a sign-in.
 
@@ -24,31 +24,33 @@ Finish this first, then check whether it can be built as intended (1a).
 - workspace-mcp is dropped.
 - The repository is public, so it is for the owner and for anyone who finds it. Its documentation must be sound and clear enough for a stranger to install, run, and remove a box.
 - Setup and teardown both count; anything the README describes must work.
-
 - A box is one set of accounts, any number of them, that an agent may use together. A set to keep apart gets its own box.
 - Approvals pass through untouched. When a service asks for approval, the request reaches the agent exactly as if it were talking to the service directly, and the agent handles it as it normally would. The box never answers one.
 - Claude Code first, cloud and local. Other MCP clients may work but are not promised.
-
 - One agent session at a time on the browser only. Account MCP calls and the files folder stay open to several sessions.
+
+**Out of scope for good:**
+
+- Tools of the box's own for a service's API. Account MCP servers are passed through or not offered.
+- Answering, filtering, or rewriting approvals and tool calls on the way through.
+- Preventing conflicting API calls between sessions. The request log shows them.
+- Separate permissions inside a box. Any agent with the box's login reaches every account in it; a set to keep apart gets its own box.
+- Getting past CAPTCHAs, sign-in checks, or bot detection. Those go to a person with `hand_to_person`.
+- Managing the accounts themselves: adding or removing sign-ins in the browser is done in the web desktop.
+- Running anywhere but a computer at home, such as a cloud server.
+- A promise that MCP clients other than Claude Code work.
 
 **Still open:**
 
-- [ ] Confirm what is out of scope for good. Proposed:
-  - Tools of the box's own for a service's API. Account MCP servers are passed through or not offered.
-  - Answering, filtering, or rewriting approvals and tool calls on the way through.
-  - Preventing conflicting API calls between sessions. The request log shows them.
-  - Separate permissions inside a box. Any agent with the box's login reaches every account in it; a set to keep apart gets its own box.
-  - Getting past CAPTCHAs, sign-in checks, or bot detection. Those go to a person with `hand_to_person`.
-  - Managing the accounts themselves: adding or removing sign-ins in the browser is done in the web desktop.
-  - Running anywhere but a computer at home, such as a cloud server.
-  - A promise that MCP clients other than Claude Code work.
-- [ ] Reword the README's opening and `CLAUDE.md`'s first line to the decided goal.
+- [ ] Reword the README's opening and `CLAUDE.md`'s first line to the goal, once the tests below say it can be built.
 
 **Then, can it be built as intended?** Each needs a test, not an argument:
 
 - [ ] Do Google's MCP servers accept calls forwarded by the box with an account's token?
 - [ ] Does an approval request from Google's server survive the trip through the box and show up in Claude Code?
 - [ ] Do Google's MCP servers serve personal Gmail accounts?
+- [x] Does Playwright MCP give each connection to `/mcp` its own session id? Yes, tested on the box's version (0.0.87): each new connection gets its own id, and a request with no id or an unknown one is refused. The browser lock can be built on it.
+- [ ] What happens to a hold when Claude Code reconnects with a new id? Decide the idle time from that.
 - [ ] Is the free tier (5,000 requests a day per project per product, shared by every account on one OAuth client) enough, and what does an agent see when it runs out?
 
 ## 1. Could change the structure or the dependencies
