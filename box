@@ -935,16 +935,22 @@ accounts_remove() {
 # where the owner signs in if asked and chooses Allow. The link works only
 # there: the provider's redirect back goes to the box's localhost.
 accounts_auth() {
-  local provider="${1:-}" account url
+  local provider="${1:-}" account url why
   account="$(accounts_args "$@")"
   [ -n "$(accounts_services "${provider}" "${account}")" ] || die "${account} is not one of the box's accounts. Add it first: ./box accounts add ${provider} ${account}"
   box_running || die "The box is not running. Start it with ./box up"
   [ -n "$(compose ps -q accounts 2>/dev/null)" ] || die "The accounts container is not running. See ./box logs"
-  url="$(accounts_run auth-url "${provider}" "${account}" 2>&1 || true)"
+  # The link comes on the command's output; Docker's own progress lines and
+  # the command's complaints come on its error output.
+  why="$(mktemp)"
+  url="$(accounts_run auth-url "${provider}" "${account}" 2>"${why}" || true)"
   case "${url}" in
-    https://*) ;;
-    *"No OAuth client"*) die "No OAuth client for ${account} yet. Run: ./box accounts add ${provider} ${account} $(accounts_services "${provider}" "${account}" | tr '+' ' ')" ;;
-    *) die "The accounts container gave no approval link. It said: ${url}" ;;
+    https://*) rm -f "${why}" ;;
+    *) url="$(tail -1 "${why}")"; rm -f "${why}"
+       case "${url}" in
+         *"No OAuth client"*) die "No OAuth client for ${account} yet. Run: ./box accounts add ${provider} ${account}" ;;
+         *) die "The accounts container gave no approval link. It said: ${url}" ;;
+       esac ;;
   esac
 
   say "Approve access for ${account}"
