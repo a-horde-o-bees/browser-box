@@ -29,10 +29,19 @@ Finish this first, then check whether it can be built as intended (1a).
 - Approvals pass through untouched. When a service asks for approval, the request reaches the agent exactly as if it were talking to the service directly, and the agent handles it as it normally would. The box never answers one.
 - Claude Code first, cloud and local. Other MCP clients may work but are not promised.
 
+- One agent session at a time on the browser only. Account MCP calls and the files folder stay open to several sessions.
+
 **Still open:**
 
-- [ ] How many agent sessions at once: one holding the whole box, or one on the browser with account MCP calls open to several? Owner's instinct: the whole box. See 1b.
-- [ ] What is out of scope for good?
+- [ ] Confirm what is out of scope for good. Proposed:
+  - Tools of the box's own for a service's API. Account MCP servers are passed through or not offered.
+  - Answering, filtering, or rewriting approvals and tool calls on the way through.
+  - Preventing conflicting API calls between sessions. The request log shows them.
+  - Separate permissions inside a box. Any agent with the box's login reaches every account in it; a set to keep apart gets its own box.
+  - Getting past CAPTCHAs, sign-in checks, or bot detection. Those go to a person with `hand_to_person`.
+  - Managing the accounts themselves: adding or removing sign-ins in the browser is done in the web desktop.
+  - Running anywhere but a computer at home, such as a cloud server.
+  - A promise that MCP clients other than Claude Code work.
 - [ ] Reword the README's opening and `CLAUDE.md`'s first line to the decided goal.
 
 **Then, can it be built as intended?** Each needs a test, not an argument:
@@ -79,24 +88,9 @@ Not working yet on any box. With the goal decided, the sign-ins stay in the box,
 - [ ] Choose. Until then the README marks Google Workspace as not working yet.
 - [ ] Only if workspace-mcp stays: find out what fails today, the step and the message.
 
-### 1b. One agent session at a time
+### 1b. One agent session at a time on the browser
 
-Undecided between two scopes.
-
-**The whole box (browser and account MCP servers):**
-
-- For: one rule, easy to explain. Two sessions cannot make conflicting calls anywhere, such as both editing one document.
-- Against: the box sees separate connections (browser, files, each account's server) with nothing tying them to one session, and two sessions in one Claude environment share a login. Holding the whole box needs either one combined MCP address for everything, which means the box rewrites tool lists and stops being a plain pass-through, or a login per session.
-- Against: a session that stalls or is abandoned blocks every other use until it times out.
-- Against: it does not stop the conflict it is for. The same accounts can still be changed by the owner's own browser or any other connection to the service.
-
-**The browser only:**
-
-- For: the browser is the one thing truly shared: one screen, one focused tab. API calls are separate requests, and the services already cope with several callers.
-- For: fits a plain pass-through. `/mcp` carries a session id, so the hold needs only a small proxy in front of Playwright MCP.
-- Against: two sessions can still make conflicting API calls. The request log would show it afterwards, not prevent it.
-
-Either way: "in use since…" for others, a Release button on `/box/agent`, and release after a few idle minutes.
+Decided: the browser only. Hold `/mcp` per MCP session, with "in use since…" for others, a Release button on `/box/agent`, and release after a few idle minutes. Needs a small proxy in front of Playwright MCP; Caddy cannot do it alone.
 
 ### 1c. Named MCP logins
 
