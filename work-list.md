@@ -72,10 +72,6 @@ Built on `claude/sweet-mccarthy-169u2n` (2026-12-19), replacing workspace-mcp. N
 **To do**
 
 - [ ] Merge pull request 24. CI passes on it.
-- [ ] Forward every `Mcp-Param-*` header. The 2026-07-28 standard says a proxy must; ours drops them, and Google checks these headers against the request.
-- [ ] When Google's token service is down or busy, answer "try again later" (503). Today the agent is told the owner must approve the account again, which is wrong.
-- [ ] When the agent hangs up on a quiet stream, close the connection to the provider at once. Today it stays open until the provider next sends something.
-- [ ] One slow token renewal holds up every account. Make the wait per account.
 - [ ] Owner: run it on the test box with a real account. Add, approve, connect Claude Code, read a file, trash a file.
 - [ ] See the approval form in a real Claude Code session, cloud and local, and answer it.
 - [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: leave one account approved for 8 days.

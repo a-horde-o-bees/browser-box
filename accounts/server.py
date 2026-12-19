@@ -30,6 +30,8 @@ import json
 import os
 import re
 import secrets
+import select
+import socket
 import sys
 import threading
 import time
@@ -79,6 +81,7 @@ PROVIDERS = {
 # box's login and Cloudflare's headers included, stays here.
 REQUEST_HEADERS = ("content-type", "accept", "accept-language", "user-agent", "mcp-protocol-version",
                    "mcp-method", "mcp-name", "mcp-session-id", "last-event-id")
+REQUEST_HEADER_PREFIX = "mcp-param-"  # the standard: a proxy forwards every one of these
 REPLY_HEADERS = ("content-type", "content-length", "cache-control", "retry-after", "mcp-session-id")
 
 
@@ -175,12 +178,19 @@ def post_form(url, fields):
 # --- tokens -------------------------------------------------------------------
 
 tokens = {}  # (provider, account) -> (access token, good until)
-token_lock = threading.Lock()
+token_locks = {}  # one per account, so a slow renewal holds up only its own account
+token_locks_lock = threading.Lock()
+
+
+class Busy(Exception):
+    """The provider's token service is down or busy: nothing for the owner to do."""
 
 
 def access_token(provider, account, fresh=False):
     key = (provider, account)
-    with token_lock:
+    with token_locks_lock:
+        lock = token_locks.setdefault(key, threading.Lock())
+    with lock:
         held = tokens.get(key)
         if held and not fresh and held[1] - time.time() > 120:
             return held[0]
@@ -188,9 +198,14 @@ def access_token(provider, account, fresh=False):
         client = read_json(client_file(stored.get("client_id", "-")))
         if not stored.get("refresh_token") or not client:
             raise Refused("not approved yet")
-        status, reply = post_form(address(provider, "token"), {
-            "grant_type": "refresh_token", "refresh_token": stored["refresh_token"],
-            "client_id": client["client_id"], "client_secret": client["client_secret"]})
+        try:
+            status, reply = post_form(address(provider, "token"), {
+                "grant_type": "refresh_token", "refresh_token": stored["refresh_token"],
+                "client_id": client["client_id"], "client_secret": client["client_secret"]})
+        except (OSError, ValueError) as error:
+            raise Busy("unreachable: %s" % error)
+        if status == 429 or status >= 500:
+            raise Busy("answered %s" % status)
         if status != 200 or "access_token" not in reply:
             tokens.pop(key, None)
             if reply.get("error") == "invalid_grant":
@@ -241,6 +256,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.plain(200, json.dumps({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32001, "message": message}}),
                    "application/json")
 
+    def busy(self, body, provider, account):
+        """Tells the caller to try again: the provider could not renew the sign-in just now."""
+        message = ("The browser box could not renew the sign-in of the %s account %s just now: the provider's sign-in "
+                   "service is unavailable. Nothing is wrong with the account's approval. Try again in a minute."
+                   % (provider, account))
+        try:
+            request_id = json.loads(body).get("id")
+        except (ValueError, AttributeError):
+            request_id = None
+        if request_id is None:
+            body = (message + "\n").encode()
+            self.send_response(503)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Retry-After", "60")
+            self.end_headers()
+            return self.wfile.write(body)
+        self.plain(200, json.dumps({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32002, "message": message}}),
+                   "application/json")
+
+    def watch_caller(self, upstream, done):
+        """Closes the provider's connection as soon as the caller hangs up. On the
+        2026-07-28 protocol, closing the stream is how a call is cancelled."""
+        while not done.is_set():
+            try:
+                if not select.select([self.connection], [], [], 1)[0]:
+                    continue
+                if self.connection.recv(1, socket.MSG_PEEK):
+                    return  # more from the caller, not a hang-up
+                upstream.shutdown(socket.SHUT_RDWR)
+            except (OSError, ValueError, AttributeError):
+                pass
+            return
+
     def forward(self):
         started = time.time()
         # Only the front door sets this header, and a web page in the box's
@@ -263,7 +312,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         upstream = TEST_UPSTREAM + "/mcp/" + service if TEST_UPSTREAM else PROVIDERS[provider]["services"][service][0]
         target = urllib.parse.urlparse(upstream)
-        headers = {k: v for k, v in self.headers.items() if k.lower() in REQUEST_HEADERS}
+        headers = {k: v for k, v in self.headers.items() if k.lower() in REQUEST_HEADERS or k.lower().startswith(REQUEST_HEADER_PREFIX)}
         reply = None
         try:
             for attempt in (1, 2):
@@ -271,6 +320,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 connection = (http.client.HTTPSConnection if target.scheme == "https" else http.client.HTTPConnection)(
                     target.netloc, timeout=300)
                 connection.request(self.command, target.path, body=body or None, headers=headers)
+                upstream = connection.sock  # kept: the connection lets go of it when the reply will end by closing
                 reply = connection.getresponse()
                 if reply.status != 401:
                     break
@@ -279,6 +329,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if reply.status == 401:
                 tokens.pop((provider, account), None)
                 raise Refused("the provider refused its sign-in")
+        except Busy as busy:
+            log("%s %s token service %s" % (label, self.headers.get("Mcp-Method", self.command), busy))
+            return self.busy(body, provider, account)
         except Refused as refused:
             log("%s %s refused: %s" % (label, self.headers.get("Mcp-Method", self.command), refused))
             return self.refuse(body, provider, account, str(refused))
@@ -291,6 +344,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if name.lower() in REPLY_HEADERS:
                 self.send_header(name, value)
         self.end_headers()
+        done = threading.Event()
+        threading.Thread(target=self.watch_caller, args=(upstream, done), daemon=True).start()
         try:
             while True:
                 chunk = reply.read1(65536)
@@ -298,9 +353,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     break
                 self.wfile.write(chunk)
                 self.wfile.flush()
-        except OSError:
+        except (OSError, http.client.HTTPException):
             pass
         finally:
+            done.set()
             connection.close()
         # One line per request: who, which call, the outcome, how long. No content.
         log("%s %s %s -> %s in %d ms" % (label, self.headers.get("Mcp-Method", self.command),

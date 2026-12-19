@@ -109,7 +109,7 @@ mcp_tabs() {
 # and what the client can do stated in the request.
 DRIVE=/accounts/google/one@example.com/drive
 CAN_ASK='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}'
-acc_call() { curl -s "${H[@]}" -H "MCP-Protocol-Version: 2026-07-28" -H "Mcp-Method: tools/call" -X POST "${URL}$1" -d "$2"; }
+acc_call() { curl -s "${H[@]}" -H "MCP-Protocol-Version: 2026-07-28" -H "Mcp-Method: tools/call" -H "Mcp-Param-File-Id: smoke" -X POST "${URL}$1" -d "$2"; }
 acc() { docker exec "${ACC_NAME}" box-accounts "$@"; }
 
 start
@@ -226,6 +226,7 @@ if [ -n "${ACC_IMAGE}" ]; then
   OUT="$(acc_call "${DRIVE}" '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"seen"}}')"
   grep -q 'Bearer mock-access' <<<"${OUT}" || fail "the call did not go on with the account's token: ${OUT}"
   grep -q 'service\\": \\"drive' <<<"${OUT}" || fail "the call did not reach the drive server: ${OUT}"
+  grep -q 'mcp-param-file-id\\": \\"smoke' <<<"${OUT}" || fail "an Mcp-Param header did not go on to the provider: ${OUT}"
   if grep -qi -e 'Basic ' -e x-forwarded -e x-box-front <<<"${OUT}"; then fail "the box's login or headers went on to the provider: ${OUT}"; fi
   OUT="$(acc_call "${DRIVE}" '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"trash_file","arguments":{"fileId":"x"},'"${CAN_ASK}"'}}')"
   grep -q '"resultType": "input_required"' <<<"${OUT}" || fail "the approval request did not come through: ${OUT}"
