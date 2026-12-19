@@ -44,13 +44,14 @@ Finish this first, then check whether it can be built as intended (1a).
 
 - [ ] Reword the README's opening and `CLAUDE.md`'s first line to the goal, once the tests below say it can be built.
 
-**Then, can it be built as intended?** Each needs a test, not an argument:
+**Can it be built as intended? Yes, as far as tested (2026-12-19):**
 
-- [x] Do Google's MCP servers accept a call made with an account's token? Yes, for a Workspace account.
-- [ ] Does an approval request from Google's server survive the trip through the box and show up in Claude Code?
-- [ ] Do Google's MCP servers serve personal Gmail accounts?
-- [x] Does Playwright MCP give each connection to `/mcp` its own session id? Yes, tested on the box's version (0.0.87): each new connection gets its own id, and a request with no id or an unknown one is refused. The browser lock can be built on it.
-- [ ] What happens to a hold when Claude Code reconnects with a new id? Decide the idle time from that.
+- [x] Google's MCP servers accept a call made with an account's token: Workspace and personal Gmail both, reads and writes.
+- [x] Approvals work over plain requests: the probe got Google's form for trashing a file, answered "allow once", and the file was trashed.
+- [x] Claude Code (2.1.353) speaks the protocol Google's servers need. Against a stand-in for Google's server it said it can show forms, received the form, and sent the call again with an answer. Run without a screen, its answer was "cancel".
+- [x] Playwright MCP (0.0.87) gives each connection to `/mcp` its own session id, and refuses a request with no id or an unknown one. The browser lock can be built on it.
+- [ ] See the approval form in a real Claude Code session, cloud and local, and answer it. Needs a person at the session and the pass-through on the test box.
+- [ ] What happens to a browser hold when Claude Code reconnects with a new id? Decide the idle time from that.
 - [ ] Is the free tier (5,000 requests a day per project per product, shared by every account on one OAuth client) enough, and what does an agent see when it runs out?
 
 ## 1. Could change the structure or the dependencies
@@ -71,20 +72,20 @@ Not working yet on any box. workspace-mcp is dropped. The sign-ins stay in the b
 - `/mcp/v1` offers 18 tools; `/mcp/v1self`, for clients that cannot show approval forms, offers 12 (no sharing, comments, or access requests).
 - A call with no token gets 401.
 
-**Found with a sign-in (owner's probe run, Workspace account, 2026-12-19):**
+**Found with a sign-in (owner's probe runs, Workspace and personal Gmail, 2026-12-19):**
 
-- A call made with the account's token is accepted: listing and creating files both worked. The sign-in issued a refresh token.
-- Trashing was refused with error -32021: the action needs approval, and the probe had not said it can show approval forms.
+- Calls made with the account's token are accepted for both kinds of account: listing and creating files worked, and each sign-in issued a refresh token.
+- Trashing returned Google's approval form ("Allow once" or "Don't allow"); the same call sent again with "allow once" trashed the file.
+- Under the older protocol the same call is refused with error -32021, with no form.
 
-**How approvals work (Google's guide, and probing):**
+**How approvals work (Google's guide, confirmed by the probe):**
 
-- Google's servers use the 2026-07-28 MCP protocol for approvals. The client says on every request that it can show forms. The server answers a call that needs approval with a form (allow once, always allow, deny) instead of a result, and the client sends the same call again with the answer.
+- Google's servers use the 2026-07-28 MCP protocol for approvals. The client says on every request that it can show forms. The server answers a call that needs approval with a form instead of a result, and the client sends the same call again with the answer.
 - No connection is held open, so a pass-through that forwards requests unchanged carries approvals with nothing of ours in between.
-- The same servers also answer the older protocol, but with no approvals: calls that need one are refused.
-- So approvals reach the agent only if Claude Code talks the 2026-07-28 protocol to the box. Its documentation says it does from version 2.1.274; whether it answers this kind of form on a tool call is not documented. This is the test that decides the pass-through.
-- Google's guide covers personal Gmail accounts: reads never ask, private writes mostly do not, sharing and sending ask, trashing always asks.
+- Claude Code 2.1.353 does its side of this, tested against `spike/google-mcp-mock.py`. With no screen to ask on, it answers "cancel".
+- Personal Gmail accounts: reads never ask, private writes mostly do not, sharing and sending ask, trashing always asks.
 
-**Probe:** `spike/google-mcp-probe.py`, run by the owner at home. Now uses the 2026-07-28 protocol and answers the trash approval. Delete `spike/` once 1a is chosen.
+**Spike files:** `spike/google-mcp-probe.py` (signs one account in and calls Google's Drive server) and `spike/google-mcp-mock.py` (stands in for Google's server to see what a client sends). Delete `spike/` once the pass-through is built.
 
 **gwscli facts, from Google's guide:**
 
@@ -105,11 +106,9 @@ Not working yet on any box. workspace-mcp is dropped. The sign-ins stay in the b
 - Not stated by Google: whether the remote MCP servers serve personal Gmail accounts.
 
 - [x] Read the Addendum.
-- [x] Owner: create the agentic OAuth client and run the probe on a Workspace account.
-- [ ] Owner: run the updated probe on a personal Gmail account, to see the account accepted and an approval answered.
-- [ ] Claude Code through a pass-through: does an approval form show up, and can it be answered? Needs a throwaway forwarder at home or the test box up.
-- [ ] If personal Gmail is refused: try gwscli with the same client and account.
-- [ ] Choose. Until then the README marks Google Workspace as not working yet.
+- [x] Owner: create the agentic OAuth clients and run the probe on a Workspace account and a personal Gmail account.
+- [ ] Choose: the tests favour the pass-through. Until it is built the README marks Google Workspace as not working yet.
+- [ ] Design the pass-through: one path per account and product, where each account signs in, how tokens are refreshed and kept, which scopes, one OAuth client or one per account, and what replaces `./box gws`.
 - [ ] Remove workspace-mcp (`gws/`, its route, `./box gws`) when its replacement is built.
 
 ### 1b. One agent session at a time on the browser
