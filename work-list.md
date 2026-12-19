@@ -71,7 +71,7 @@ Built on `claude/sweet-mccarthy-169u2n` (2026-12-19), replacing workspace-mcp. N
 
 **To do**
 
-- [ ] Merge pull request 24. CI passes on it.
+- [ ] Owner, optional: can local Claude Code do without the pass-through? Its docs support a fixed OAuth client (`claude mcp add --transport http --client-id … --client-secret --callback-port …`) and tell same-address entries apart by name, so two Google accounts probably work. Not confirmed: how sign-ins are keyed, and whether Google's addresses are refused as "Anthropic-hosted". Cloud and `claude -p` sessions cannot sign in at all, so the pass-through stays needed there.
 - [ ] Owner: run it on the test box with a real account. Add, approve, connect Claude Code, read a file, trash a file.
 - [ ] See the approval form in a real Claude Code session, cloud and local, and answer it.
 - [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: leave one account approved for 8 days.
