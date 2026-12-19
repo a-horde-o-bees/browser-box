@@ -4,42 +4,51 @@ Open work on Browser Box, ordered by how much each item could change the project
 
 Last reorganized: 2026-12-19.
 
-## 0. Goal (settle first)
+## 0. Goal
 
-Everything below is judged against this, so it comes before any build work.
+**Decided 2026-12-19:** a box is an agent's gateway to one set of accounts: the browser, the files folder, and the accounts' APIs, behind one login, with every sign-in kept in the box at home.
 
-**What the README says today:** a persistent Chromium for one set of web accounts, run in Docker at home, used by people through a web desktop and by AI agents through MCP.
+What follows from it:
 
-**What the box has grown into:** the browser, a hand-over tool, a files folder, and a Google Workspace API server, all behind one MCP login.
+- Google Workspace belongs in the box. An agent never holds a Google sign-in itself.
+- Other account APIs could join later the same way, as one more path behind the front door.
+- The README's opening line ("a persistent Chromium…") needs rewording.
 
-**Questions that decide the goal:**
+**Still open:**
 
-- [ ] Is the box *a browser for agents*, or *an agent's gateway to one set of accounts* (browser, files, and APIs)? Google Workspace only belongs in the box under the second.
 - [ ] Who is it for: the owner's own boxes only, or something other people install? This sets how much setup, teardown, and README polish is worth.
-- [ ] Which agents: Claude Code cloud sessions only, or any MCP client? Cloud sessions can only hold a fixed login per address, which is the main reason to keep API sign-ins in the box.
-- [ ] One agent at a time per box, or several? This decides the session lock and named logins.
+- [ ] Which agents: Claude Code cloud sessions only, or any MCP client?
+- [ ] One agent at a time per box, or several? This decides the session lock (1b) and named logins (1c).
 - [ ] What is out of scope for good?
+- [ ] Reword the README's opening and `CLAUDE.md`'s first line to the decided goal.
 
 ## 1. Could change the structure or the dependencies
 
 ### 1a. Google Workspace: which way in
 
-Not working yet on any box. Decide the direction before fixing the current one.
+Not working yet on any box. With the goal decided, the sign-ins stay in the box, which leaves three ways in:
 
-| Option | What it is | Effect on the project |
-|---|---|---|
-| Keep workspace-mcp | Community MCP server (taylorwilsdon), in the `gws` container. Built, not yet working | None. Stays a hash-pinned Python dependency of about 100 packages |
-| gwscli in the box | Google's official CLI (`@googleworkspace/gwscli`), supported by Google, built for agents. It is a command-line tool, not a server | Replace the `gws` container's contents and write our own MCP wrapper around the CLI, since agents reach the box over HTTP. Needs an OAuth client marked "agentic". Several accounts: not confirmed |
-| gwscli beside the agent | The agent installs and runs gwscli in its own environment | Google Workspace leaves the box. The sign-in lives wherever the agent runs; a cloud session has nowhere lasting to keep it |
-| Google's remote MCP servers | Official hosted servers (`drivemcp.googleapis.com/mcp/v1`, Docs, Sheets, Gmail, Calendar and others), OAuth 2.0 | Google Workspace leaves the box: no container, no volume, no `./box gws`. Google's guide has not verified Claude Code, and a cloud session cannot refresh an hourly token |
-| Drop it | Agents use Drive, Docs, and Sheets through the browser | Remove `gws/`, the Caddy route, and `./box gws` |
+| Option | What it is | Effect on the project | Unknowns |
+|---|---|---|---|
+| Keep workspace-mcp | Community MCP server (taylorwilsdon) calling Google's APIs directly. Built, not yet working | None. Stays a hash-pinned Python dependency of about 100 packages | Whether Google's February 2027 terms allow it (below) |
+| Wrap gwscli | Google's official CLI in the `gws` container, behind an MCP wrapper we write | Swap the Python packages for one Google binary plus our own wrapper | See the gwscli facts below; each is work |
+| Pass through to Google's remote MCP servers | The box keeps each account's refresh token, and the front door forwards `/gws/...` to `drivemcp.googleapis.com/mcp/v1` and the like with a fresh token | Swap the Python packages for a small token refresher; Google maintains the tools | Whether the servers work without the client answering Google's approval forms; one path per account and product |
 
-Not an option: the older `gws` CLI (`googleworkspace/cli`). Its README calls it a community project, not supported by Google, and points to gwscli.
+**gwscli facts, from Google's guide:**
 
-- [ ] Answer the goal question above (does Google Workspace belong in the box?).
+- One account per operating-system user: no account flag, no profiles. Several accounts means one user or home folder each.
+- Sign-in prints a link and waits five minutes on a local port that changes each time. Google's guide says this does not complete in a container without extra port forwarding.
+- Writes ask for approval on the terminal (allow once, always allow, deny). No documented way to answer ahead of time.
+- No MCP server mode. Output is JSON.
+- Needs a Desktop OAuth client with "Use this client for an AI-powered agent" ticked.
+- No checksums or version pinning documented for the binary; telemetry is on by default.
+
+**Google's terms, effective 2027-02-01 (read second-hand, to verify):** the Workspace AI Tools Addendum requires external AI agents that read Workspace data to go through Google's MCP servers or gwscli, not the plain APIs. If that covers a personal box, workspace-mcp has about six weeks. Free tier: 5,000 requests a day per project per product.
+
+- [ ] Read the Addendum itself: does it apply to one person's own OAuth client and own accounts?
 - [ ] Find out what fails today with workspace-mcp: the step and the message.
-- [ ] Read Google's gwscli guide (`developers.google.com/workspace/guides/workspace-cli`) for several accounts, where it stores sign-ins, and running without a terminal.
-- [ ] If the remote servers are a candidate: try one from a Claude Code session.
+- [ ] Try the pass-through: one Drive call to `drivemcp.googleapis.com/mcp/v1` with a token from an agentic client, from a plain MCP client.
+- [ ] Choose.
 
 ### 1b. One agent at a time on the browser
 
