@@ -758,9 +758,8 @@ gws_show() {
     if gws_approved "${em}"; then printf '  %-40s approved\n' "${em}"
     else printf '  %-40s not approved yet: ./box gws auth %s\n' "${em}" "${em}"; fi
   done < <(gws_list)
-  if ! gws_has_client; then
-    printf '  No OAuth client yet: ./box gws client\n'
-  fi
+  if gws_has_client; then printf '  OAuth client: %s\n' "$(gws_client_id)"
+  else printf '  No OAuth client yet: ./box gws client\n'; fi
 }
 
 gws_save_accounts() {
@@ -771,37 +770,66 @@ gws_save_accounts() {
 
 box_running() { [ -n "$(compose ps -q browser 2>/dev/null)" ]; }
 
-# Installs the OAuth client (a Google Cloud "Desktop app" client's JSON) in
-# the gws volume. From FILE if given; otherwise the newest client_secret*.json
-# in the box's files folder, where the box's browser saves downloads, which
-# is then deleted there so the MCP login cannot read it.
+# Installs the OAuth client (a Google Cloud "Desktop app" client) in the
+# gws volume. Without FILE it asks for the client ID and secret, which are
+# pasted from Google's dialog in a terminal on this computer (or read as
+# two lines from a pipe), so the secret never passes through the box's
+# browser or files folder, where the MCP login could read it. The secret
+# goes to the volume on the container's input, never on a command line.
 gws_client() {
-  local file="${1:-}" json from_box=""
+  local file="${1:-}" json id secret leftovers
   if [ -n "${file}" ]; then
     [ -f "${file}" ] || die "No such file: ${file}"
     json="$(cat "${file}")"
+    case "${json}" in
+      *'"installed"'*'"client_id"'*) ;;
+      *'"web"'*) die "That is a Web application client. Create a Desktop app client instead; its redirect to the box's own localhost needs no setup." ;;
+      *) die "That does not look like a Google OAuth client's JSON (no \"installed\" client)." ;;
+    esac
   else
-    box_running || die "The box is not running. Start it with ./box up, or give the file: ./box gws client FILE"
-    from_box="$(compose exec -T browser sh -c "ls -t ${GWS_DOWNLOADS}/client_secret*.json 2>/dev/null | head -1" | tr -d '\r')"
-    [ -n "${from_box}" ] || die "No client_secret*.json in the box's files folder. Download the OAuth client's JSON in the box's browser (Google Cloud console, Clients, the client, Download JSON), or give its path: ./box gws client FILE"
-    json="$(compose exec -T browser cat "${from_box}")"
+    if [ -t 0 ]; then
+      say "Google OAuth client"
+      info "In Google Cloud console (Google Auth Platform, Clients, Create client,"
+      info "Desktop app), copy the client ID and secret from the dialog that shows"
+      info "the new client, and paste them here. Google shows the secret only there."
+      info "Use your own browser for this, not the box's: agents can read the box's"
+      info "screen and its downloads."
+      read -r -p "  Client ID: " id
+      read -r -s -p "  Client secret (not shown): " secret; echo
+    else
+      IFS= read -r id || true
+      IFS= read -r secret || true
+    fi
+    id="$(printf '%s' "${id}" | tr -d '[:space:]')"
+    secret="$(printf '%s' "${secret}" | tr -d '[:space:]')"
+    [[ "${id}" =~ ^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$ ]] \
+      || die "That client ID does not look like Google's (digits-letters.apps.googleusercontent.com). Nothing was changed."
+    [[ "${secret}" =~ ^[A-Za-z0-9_-]{10,}$ ]] \
+      || die "That client secret does not look like Google's (it starts with GOCSPX-). Nothing was changed."
+    json="$(printf '{"installed":{"client_id":"%s","client_secret":"%s","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","auth_provider_x509_cert_url":"https://www.googleapis.com/oauth2/v1/certs","redirect_uris":["http://localhost"]}}' "${id}" "${secret}")"
+    secret=""
   fi
-  case "${json}" in
-    *'"installed"'*'"client_id"'*) ;;
-    *'"web"'*) die "That is a Web application client. Create a Desktop app client instead; its redirect to the box's own localhost needs no setup." ;;
-    *) die "That does not look like a Google OAuth client's JSON (no \"installed\" client)." ;;
-  esac
   ensure_gws_volume
   printf '%s\n' "${json}" | vol_sh_in "$(name)-gws" \
     'umask 077 && cat > /v/client_secret.json.new && mv -f /v/client_secret.json.new /v/client_secret.json && chown 1000:1000 /v /v/client_secret.json && chmod 700 /v'
-  info "OAuth client installed in the $(name)-gws volume."
-  if [ -n "${from_box}" ]; then
-    compose exec -T browser rm -f "${from_box}"
-    info "Deleted $(basename "${from_box}") from the box's files folder."
+  json=""
+  info "OAuth client $(gws_client_id) installed in the $(name)-gws volume."
+  [ -z "${file}" ] || info "The box keeps its own copy: delete ${file} now."
+  # A client file the box's browser downloaded is readable with the MCP login.
+  if box_running; then
+    leftovers="$(compose exec -T browser sh -c "ls ${GWS_DOWNLOADS}/client_secret*.json 2>/dev/null" | tr -d '\r' || true)"
+    if [ -n "${leftovers}" ]; then
+      compose exec -T browser sh -c "rm -f ${GWS_DOWNLOADS}/client_secret*.json"
+      info "Deleted from the box's files folder, where the MCP login could read it: $(printf '%s' "${leftovers}" | xargs -n1 basename | paste -sd' ' -)"
+    fi
   fi
   if [ -n "$(compose ps -q gws 2>/dev/null)" ]; then
     compose up -d --force-recreate gws
   fi
+}
+
+gws_client_id() {
+  vol_sh "$(name)-gws" "grep -o '\"client_id\": *\"[^\"]*\"' /v/client_secret.json 2>/dev/null | cut -d'\"' -f4 || true"
 }
 
 gws_email_arg() {
@@ -820,11 +848,8 @@ gws_add() {
 
   say "Google Workspace account ${em}"
   if ! gws_has_client; then
-    if box_running && compose exec -T browser sh -c "ls ${GWS_DOWNLOADS}/client_secret*.json" >/dev/null 2>&1; then
-      gws_client
-    else
-      info "No OAuth client yet. Download it in the box's browser, then run: ./box gws client"
-    fi
+    if [ -t 0 ]; then gws_client
+    else info "No OAuth client yet. Install it: ./box gws client"; fi
   fi
   gws_save_accounts "$(gws_list; printf '%s\n' "${em}")"
   compose build gws || build_image
