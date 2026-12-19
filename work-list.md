@@ -62,7 +62,8 @@ Replaces workspace-mcp, which is dropped and was never working. Draft design for
 
 **What an agent sees**
 
-- One address per account and service: `https://<address>/accounts/<email>/<service>`, for example `/accounts/me@example.com/drive`. It needs the MCP login like every other agent path, and answers 503 while agent access is off.
+- One address per account and service: `https://<address>/accounts/<provider>/<account>/<service>`, for example `/accounts/google/me@example.com/drive`. It needs the MCP login like every other agent path, and answers 503 while agent access is off.
+- The provider comes first so that other providers fit later without renaming anything, for example `/accounts/github/<user>/mcp`. The account is whatever names it at that provider; the service is `mcp` where a provider has only one server.
 - Behind it is the service's own MCP server, unchanged: Google's tools, Google's replies, Google's approval forms.
 - `agent-handoff.md` lists one `.mcp.json` entry per address, named for the service and account.
 
@@ -78,11 +79,17 @@ Replaces workspace-mcp, which is dropped and was never working. Draft design for
 - Keeps each account's refresh token and OAuth client in its volume. Tokens never enter the browser's container, as today.
 - Gets a fresh Google token shortly before the old one runs out, and keeps it in memory only.
 - Stores no request or reply. That is also what Google's terms ask of a proxy.
-- A short table says, per provider and service, where to forward and which access to ask for. Google is the only provider at first. Another provider is a new table entry plus its sign-in details, built when one is wanted.
+- A short table says, per provider and service, where to forward and which access to ask for.
 
-**Signing an account in**
+**What is general and what is Google's**
 
-- As today, in the box's own browser, so Google sees the box's device: `./box accounts auth EMAIL` opens Google's approval page there, and Google's redirect comes back to the container on the box's localhost.
+- General, built once: the addresses, the MCP login check, the agent access switch, dropping the box's headers, adding the account's token, forwarding, the refused-token reply, the request log, the volume, and the `./box accounts` commands.
+- Per provider: how an account signs in and how its token is renewed and revoked, and the table of its servers. Only Google's is built now, and only Google's is tested.
+- Google is the unusual case: it needs an OAuth client the owner makes. Most other MCP servers follow the MCP standard's own sign-in, where the client registers itself. One provider kind built for that standard should later cover many servers by address alone, and a third kind could cover servers that take a fixed key. Neither is designed in detail or tested.
+
+**Signing a Google account in**
+
+- As today, in the box's own browser, so Google sees the box's device: `./box accounts auth google EMAIL` opens Google's approval page there, and Google's redirect comes back to the container on the box's localhost.
 - The OAuth client is a Desktop client with "Use this client for an AI-powered agent" ticked.
 - A client per account is supported, because a client made in Google's personal mode serves only the account that made it. A Workspace organization's Internal client can be reused for its accounts.
 - Access asked for is Google's list for each service. For Drive that is read everything, and write only files made or opened through the server.
@@ -92,9 +99,9 @@ Replaces workspace-mcp, which is dropped and was never working. Draft design for
 | Command | What it does |
 |---|---|
 | `./box accounts` | The accounts, their services, and whether each is approved |
-| `./box accounts add EMAIL [SERVICE...]` | Add an account; asks for its OAuth client or offers one already installed. Default services: drive, docs, sheets |
-| `./box accounts auth EMAIL` | Open Google's approval page in the box's browser |
-| `./box accounts remove EMAIL` | Revoke the sign-in at Google, then delete it and, if unused, its client |
+| `./box accounts add google EMAIL [SERVICE...]` | Add an account; asks for its OAuth client or offers one already installed. Default services: drive, docs, sheets |
+| `./box accounts auth google EMAIL` | Open Google's approval page in the box's browser |
+| `./box accounts remove google EMAIL` | Revoke the sign-in at Google, then delete it and, if unused, its client |
 
 This takes in the old "teardown for Google Workspace" item.
 
@@ -112,7 +119,7 @@ This takes in the old "teardown for Google Workspace" item.
 - [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: keep one sign-in for 8 days.
 - [ ] See the approval form in a real Claude Code session, cloud and local.
 - [ ] What an agent sees when the daily limit runs out (5,000 requests a day per project per product; a client per account gives each account its own).
-- [ ] Should the addresses use the email, or a short name the owner picks?
+- [ ] Later, when wanted: the provider kind for servers that follow the MCP standard's sign-in, and the kind for a fixed key.
 - [ ] Offer `/mcp/v1self` (fewer tools, fewer approvals) as a per-account choice, or only the full address?
 
 **Evidence**
