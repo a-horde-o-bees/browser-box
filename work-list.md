@@ -71,7 +71,11 @@ Built on `claude/sweet-mccarthy-169u2n` (2026-12-19), replacing workspace-mcp. N
 
 **To do**
 
-- [ ] Open a pull request so CI runs the full test; fix what it finds.
+- [ ] Merge pull request 24. CI passes on it.
+- [ ] Forward every `Mcp-Param-*` header. The 2026-07-28 standard says a proxy must; ours drops them, and Google checks these headers against the request.
+- [ ] When Google's token service is down or busy, answer "try again later" (503). Today the agent is told the owner must approve the account again, which is wrong.
+- [ ] When the agent hangs up on a quiet stream, close the connection to the provider at once. Today it stays open until the provider next sends something.
+- [ ] One slow token renewal holds up every account. Make the wait per account.
 - [ ] Owner: run it on the test box with a real account. Add, approve, connect Claude Code, read a file, trash a file.
 - [ ] See the approval form in a real Claude Code session, cloud and local, and answer it.
 - [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: leave one account approved for 8 days.
@@ -87,6 +91,14 @@ Built on `claude/sweet-mccarthy-169u2n` (2026-12-19), replacing workspace-mcp. N
 - Approvals use the 2026-07-28 MCP protocol: the client says on every request that it can show forms, gets a form in place of a result, and sends the call again with the answer.
 - Claude Code 2.1.353 does its side of this, tested against a stand-in for Google's server. With no screen to ask on, it answers "cancel".
 - Personal Gmail accounts: reads never ask, private writes mostly do not, sharing and sending ask, trashing always asks.
+
+**Prior art (searched 2026-12-19): keep our own forwarder**
+
+- Nothing found does all four: an address per account, the owner's Google sign-ins held and renewed with the owner's own client, a fixed login for the agent, and requests forwarded unchanged.
+- Closest: Pomerium and ToolHive hold and renew the sign-ins, but the agent must sign in to them with OAuth, which a cloud agent with one fixed header cannot do. agentgateway speaks the 2026-07-28 protocol but does not keep refresh tokens. Cloudflare's MCP portals and Nango do most of it but rename tools or put MCP code of their own in the middle, which puts Google's approval forms at risk.
+- Supports the design: Anthropic's own vault for Managed Agents keys each sign-in by server address, so one address per account is how several accounts reach today's clients. GitHub's gateway spec for agent workflows has the same shape: a route per server, a fixed agent login, no rewriting.
+- Usual name: a credential-injecting reverse proxy, or token vault, for MCP.
+- Look again at agentgateway or Pomerium if a box ever needs several users or per-agent rules.
 
 **Google's terms, from 2027-02-01** (Workspace AI Tools Addendum, `workspace.google.com/terms/ai-tools`, and the quota guide):
 
