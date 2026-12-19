@@ -56,19 +56,71 @@ Finish this first, then check whether it can be built as intended (1a).
 
 ## 1. Could change the structure or the dependencies
 
-### 1a. Google Workspace: which way in
+### 1a. Account MCP servers: the pass-through
 
-Not working yet on any box. workspace-mcp is dropped. The sign-ins stay in the box, which leaves two ways in:
+Replaces workspace-mcp, which is dropped and was never working. Draft design for review; nothing is built.
 
-| Order | Option | What it is | Effect on the project |
-|---|---|---|---|
-| First | Pass through to Google's remote MCP servers | The box keeps each account's refresh token, and the front door forwards each account's path to `drivemcp.googleapis.com/mcp/v1` and the like with a fresh token | Swap the Python packages for a small token refresher; Google maintains the tools |
-| Fallback | Wrap gwscli | Google's official CLI in the `gws` container, behind an MCP wrapper we write. Also allowed after 2027-02-01 | One Google binary plus our own wrapper, which then has tools of its own and must carry approvals itself. The fallback if the remote servers do not serve personal Gmail accounts or approvals cannot pass through |
+**What an agent sees**
+
+- One address per account and service: `https://<address>/accounts/<email>/<service>`, for example `/accounts/me@example.com/drive`. It needs the MCP login like every other agent path, and answers 503 while agent access is off.
+- Behind it is the service's own MCP server, unchanged: Google's tools, Google's replies, Google's approval forms.
+- `agent-handoff.md` lists one `.mcp.json` entry per address, named for the service and account.
+
+**How a request travels**
+
+1. The front door (Caddy) checks the MCP login and hands the request to a new `accounts` container.
+2. The `accounts` container drops the box's login and any Cloudflare headers, adds that account's Google token, and sends the request on to Google, for example `drivemcp.googleapis.com/mcp/v1`. The body is not read or changed.
+3. Google's reply goes back unchanged. One exception: if Google refuses the token, the agent gets a plain "the owner must approve this account again" in place of Google's sign-in challenge, which Claude Code would try to answer itself.
+
+**The `accounts` container**
+
+- Replaces the `gws` container and its volume. One small program using only the language's standard library: no packages to pin, against about 100 today.
+- Keeps each account's refresh token and OAuth client in its volume. Tokens never enter the browser's container, as today.
+- Gets a fresh Google token shortly before the old one runs out, and keeps it in memory only.
+- Stores no request or reply. That is also what Google's terms ask of a proxy.
+- A short table says, per provider and service, where to forward and which access to ask for. Google is the only provider at first. Another provider is a new table entry plus its sign-in details, built when one is wanted.
+
+**Signing an account in**
+
+- As today, in the box's own browser, so Google sees the box's device: `./box accounts auth EMAIL` opens Google's approval page there, and Google's redirect comes back to the container on the box's localhost.
+- The OAuth client is a Desktop client with "Use this client for an AI-powered agent" ticked.
+- A client per account is supported, because a client made in Google's personal mode serves only the account that made it. A Workspace organization's Internal client can be reused for its accounts.
+- Access asked for is Google's list for each service. For Drive that is read everything, and write only files made or opened through the server.
+
+**Commands** (replace `./box gws`)
+
+| Command | What it does |
+|---|---|
+| `./box accounts` | The accounts, their services, and whether each is approved |
+| `./box accounts add EMAIL [SERVICE...]` | Add an account; asks for its OAuth client or offers one already installed. Default services: drive, docs, sheets |
+| `./box accounts auth EMAIL` | Open Google's approval page in the box's browser |
+| `./box accounts remove EMAIL` | Revoke the sign-in at Google, then delete it and, if unused, its client |
+
+This takes in the old "teardown for Google Workspace" item.
+
+**What goes**
+
+- `gws/` with its Python packages, the `BOX_GWS_*` settings, the `/gws/mcp` route, `./box gws`, and the README's Google Workspace section, rewritten for accounts.
+
+**Tests**
+
+- `spike/google-mcp-mock.py` becomes a test stand-in, so CI checks forwarding, the token swap, an approval round trip, and the refused-token reply without touching Google.
+
+**Open points**
+
+- [ ] Owner: review this design.
+- [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: keep one sign-in for 8 days.
+- [ ] See the approval form in a real Claude Code session, cloud and local.
+- [ ] What an agent sees when the daily limit runs out (5,000 requests a day per project per product; a client per account gives each account its own).
+- [ ] Should the addresses use the email, or a short name the owner picks?
+- [ ] Offer `/mcp/v1self` (fewer tools, fewer approvals) as a per-account choice, or only the full address?
+
+**Evidence**
 
 **Found by probing Google's Drive server without a sign-in (2026-12-19):**
 
 - It answers from a cloud session, and its tool list needs no sign-in.
-- It keeps no session: each request stands alone and gets a plain JSON reply. So the pass-through can be the front door adding a token to each request, with no MCP code of ours in between.
+- It keeps no session: each request stands alone and gets a plain JSON reply, so forwarding needs no MCP code of ours.
 - `/mcp/v1` offers 18 tools; `/mcp/v1self`, for clients that cannot show approval forms, offers 12 (no sharing, comments, or access requests).
 - A call with no token gets 401.
 
@@ -87,15 +139,6 @@ Not working yet on any box. workspace-mcp is dropped. The sign-ins stay in the b
 
 **Spike files:** `spike/google-mcp-probe.py` (signs one account in and calls Google's Drive server) and `spike/google-mcp-mock.py` (stands in for Google's server to see what a client sends). Delete `spike/` once the pass-through is built.
 
-**gwscli facts, from Google's guide:**
-
-- One account per operating-system user: no account flag, no profiles. Several accounts means one user or home folder each.
-- Sign-in prints a link and waits five minutes on a local port that changes each time. Google's guide says this does not complete in a container without extra port forwarding.
-- Writes ask for approval on the terminal (allow once, always allow, deny). No documented way to answer ahead of time.
-- No MCP server mode. Output is JSON.
-- Needs a Desktop OAuth client with "Use this client for an AI-powered agent" ticked.
-- No checksums or version pinning documented for the binary; telemetry is on by default.
-
 **Google's terms, from 2027-02-01** (Workspace AI Tools Addendum, `workspace.google.com/terms/ai-tools`, and the quota guide):
 
 - The Addendum: a tool that reaches Workspace data and "is or is driven by an AI Agent" must use a Google MCP server or gwscli. No exemption for personal use or for a person's own data.
@@ -103,13 +146,8 @@ Not working yet on any box. workspace-mcp is dropped. The sign-ins stay in the b
 - So workspace-mcp, which calls the plain APIs, stops meeting the terms on that date. The stated consequence for plain-API agents is being held to the free tier's limits; the Addendum also lets Google restrict access.
 - A proxy counts as an access point, so the pass-through must forward openly to Google's servers and keep no user data.
 - Free tier: 5,000 requests a day per project per product, never billed.
-- Not stated by Google: whether the remote MCP servers serve personal Gmail accounts.
 
-- [x] Read the Addendum.
-- [x] Owner: create the agentic OAuth clients and run the probe on a Workspace account and a personal Gmail account.
-- [ ] Choose: the tests favour the pass-through. Until it is built the README marks Google Workspace as not working yet.
-- [ ] Design the pass-through: one path per account and product, where each account signs in, how tokens are refreshed and kept, which scopes, one OAuth client or one per account, and what replaces `./box gws`.
-- [ ] Remove workspace-mcp (`gws/`, its route, `./box gws`) when its replacement is built.
+**Fallback, if the pass-through fails:** wrap gwscli, Google's official CLI, behind an MCP wrapper of our own. Allowed after 2027-02-01. Its limits: one account per operating-system user, sign-in on a changing local port, approvals on a terminal, no MCP mode, no pinned versions.
 
 ### 1b. One agent session at a time on the browser
 
@@ -124,7 +162,6 @@ Decided: the browser only. Hold `/mcp` per MCP session, with "in use since…" f
 - [ ] **Request log with timings.** Caddy's JSON access log plus a `./box` command to read it. Tells agent activity from person activity.
 - [ ] **Tunnel over TCP.** `--protocol http2` on `cloudflared` in `compose.yaml`. One line; decide after the lag tests.
 - [ ] **`./box remove`.** Stop the box, delete its volumes and tunnel, list what must be removed by hand.
-- [ ] **Teardown for Google Workspace.** Revoke at Google on `./box gws remove`; add `./box gws client remove`. Waits on 1a.
 - [ ] **Setup picks a free local port.** Today a second box fails unless `BOX_LOCAL_PORT` is set by hand.
 
 ## 3. Small
