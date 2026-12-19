@@ -131,7 +131,7 @@ An MCP server for Drive, Docs, and Sheets through Google's APIs, for the Google 
    cd ~/browser-box && ./box gws client
    ```
 
-   Paste the client ID and secret from Google's dialog; the secret is not shown as you paste. They go into the `<name>-gws` volume only, never the browser or the files folder. To install a downloaded client JSON instead, run `./box gws client FILE`, then delete the file. Then, for each account:
+   Paste the client ID and secret from Google's dialog; the secret is not shown as you paste. They go into the `<name>-gws` volume only, never the browser or the files folder, and no file holding the secret is left behind. Then, for each account:
 
    ```bash
    ./box gws add me@example.com
@@ -170,7 +170,7 @@ An MCP server for Drive, Docs, and Sheets through Google's APIs, for the Google 
 | `./box gws` | The Google Workspace server's address, its accounts and whether each is approved, and its OAuth client |
 | `./box gws add EMAIL`, `./box gws remove EMAIL` | Add an account, or remove one and its stored sign-in |
 | `./box gws auth EMAIL` | Open Google's approval page for that account in the box's browser |
-| `./box gws client [FILE]` | Install or replace the OAuth client: asks for its ID and secret, or reads a client JSON. Deletes any client file left in the files folder |
+| `./box gws client` | Install or replace the OAuth client: asks for its ID and secret, pasted from Google's dialog |
 
 ## Where the secrets are
 

@@ -16,7 +16,7 @@
 #   ./box logs                    follow the box's logs
 #   ./box clean [DAYS]            delete agent tool output and files-folder
 #                                 files (downloads) older than DAYS days (14)
-#   ./box gws [add EMAIL | auth EMAIL | client [FILE] | remove EMAIL]
+#   ./box gws [add EMAIL | auth EMAIL | client | remove EMAIL]
 #                                 Google Workspace MCP server for your Google
 #                                 accounts: list them, add one, approve its
 #                                 access in the box, install the OAuth client,
@@ -736,7 +736,6 @@ cmd_clean() {
 # reaches the server.
 
 GWS_PORT=8701
-GWS_DOWNLOADS=/config/box/mcp-output/files
 
 # The accounts, one email per line, in the order of BOX_GWS_ACCOUNTS.
 # Settings from before one server served all accounts wrote "name:email".
@@ -786,58 +785,41 @@ gws_save_accounts() {
 box_running() { [ -n "$(compose ps -q browser 2>/dev/null)" ]; }
 
 # Installs the OAuth client (a Google Cloud "Desktop app" client) in the
-# gws volume. Without FILE it asks for the client ID and secret, which are
-# pasted from Google's dialog in a terminal on this computer (or read as
-# two lines from a pipe), so the secret never passes through the box's
-# browser or files folder, where the MCP login could read it. The secret
-# goes to the volume on the container's input, never on a command line.
+# gws volume. It asks for the client ID and secret, pasted from Google's
+# dialog in a terminal on this computer (or read as two lines from a pipe),
+# so the secret never passes through the box's browser or files folder,
+# where the MCP login could read it, and no copy is left in a file. The
+# secret goes to the volume on the container's input, never on a command
+# line.
 gws_client() {
-  local file="${1:-}" json id secret leftovers
-  if [ -n "${file}" ]; then
-    [ -f "${file}" ] || die "No such file: ${file}"
-    json="$(cat "${file}")"
-    case "${json}" in
-      *'"installed"'*'"client_id"'*) ;;
-      *'"web"'*) die "That is a Web application client. Create a Desktop app client instead; its redirect to the box's own localhost needs no setup." ;;
-      *) die "That does not look like a Google OAuth client's JSON (no \"installed\" client)." ;;
-    esac
+  local id secret json
+  [ "$#" = 0 ] || die "./box gws client takes no arguments: it asks for the client ID and secret."
+  if [ -t 0 ]; then
+    say "Google OAuth client"
+    info "In Google Cloud console (Google Auth Platform, Clients, Create client,"
+    info "Desktop app), copy the client ID and secret from the dialog that shows"
+    info "the new client, and paste them here. Google shows the secret only there."
+    info "Use your own browser for this, not the box's: agents can read the box's"
+    info "screen and its downloads."
+    read -r -p "  Client ID: " id
+    read -r -s -p "  Client secret (not shown): " secret; echo
   else
-    if [ -t 0 ]; then
-      say "Google OAuth client"
-      info "In Google Cloud console (Google Auth Platform, Clients, Create client,"
-      info "Desktop app), copy the client ID and secret from the dialog that shows"
-      info "the new client, and paste them here. Google shows the secret only there."
-      info "Use your own browser for this, not the box's: agents can read the box's"
-      info "screen and its downloads."
-      read -r -p "  Client ID: " id
-      read -r -s -p "  Client secret (not shown): " secret; echo
-    else
-      IFS= read -r id || true
-      IFS= read -r secret || true
-    fi
-    id="$(printf '%s' "${id}" | tr -d '[:space:]')"
-    secret="$(printf '%s' "${secret}" | tr -d '[:space:]')"
-    [[ "${id}" =~ ^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$ ]] \
-      || die "That client ID does not look like Google's (digits-letters.apps.googleusercontent.com). Nothing was changed."
-    [[ "${secret}" =~ ^[A-Za-z0-9_-]{10,}$ ]] \
-      || die "That client secret does not look like Google's (it starts with GOCSPX-). Nothing was changed."
-    json="$(printf '{"installed":{"client_id":"%s","client_secret":"%s","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","auth_provider_x509_cert_url":"https://www.googleapis.com/oauth2/v1/certs","redirect_uris":["http://localhost"]}}' "${id}" "${secret}")"
-    secret=""
+    IFS= read -r id || true
+    IFS= read -r secret || true
   fi
+  id="$(printf '%s' "${id}" | tr -d '[:space:]')"
+  secret="$(printf '%s' "${secret}" | tr -d '[:space:]')"
+  [[ "${id}" =~ ^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$ ]] \
+    || die "That client ID does not look like Google's (digits-letters.apps.googleusercontent.com). Nothing was changed."
+  [[ "${secret}" =~ ^[A-Za-z0-9_-]{10,}$ ]] \
+    || die "That client secret does not look like Google's (it starts with GOCSPX-). Nothing was changed."
+  json="$(printf '{"installed":{"client_id":"%s","client_secret":"%s","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","auth_provider_x509_cert_url":"https://www.googleapis.com/oauth2/v1/certs","redirect_uris":["http://localhost"]}}' "${id}" "${secret}")"
+  secret=""
   ensure_gws_volume
   printf '%s\n' "${json}" | vol_sh_in "$(name)-gws" \
     'umask 077 && cat > /v/client_secret.json.new && mv -f /v/client_secret.json.new /v/client_secret.json && chown 1000:1000 /v /v/client_secret.json && chmod 700 /v'
   json=""
   info "OAuth client $(gws_client_id) installed in the $(name)-gws volume."
-  [ -z "${file}" ] || info "The box keeps its own copy: delete ${file} now."
-  # A client file the box's browser downloaded is readable with the MCP login.
-  if box_running; then
-    leftovers="$(compose exec -T browser sh -c "ls ${GWS_DOWNLOADS}/client_secret*.json 2>/dev/null" | tr -d '\r' || true)"
-    if [ -n "${leftovers}" ]; then
-      compose exec -T browser sh -c "rm -f ${GWS_DOWNLOADS}/client_secret*.json"
-      info "Deleted from the box's files folder, where the MCP login could read it: $(printf '%s' "${leftovers}" | xargs -n1 basename | paste -sd' ' -)"
-    fi
-  fi
   if [ -n "$(compose ps -q gws 2>/dev/null)" ]; then
     compose up -d --force-recreate gws
   fi
@@ -945,7 +927,7 @@ cmd_gws() {
     auth)     shift; gws_auth "$@" ;;
     client)   shift; gws_client "$@" ;;
     remove)   shift; gws_remove "$@" ;;
-    *)        die "Usage: ./box gws [list | add EMAIL | auth EMAIL | client [FILE] | remove EMAIL]" ;;
+    *)        die "Usage: ./box gws [list | add EMAIL | auth EMAIL | client | remove EMAIL]" ;;
   esac
 }
 
