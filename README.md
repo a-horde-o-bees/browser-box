@@ -99,7 +99,7 @@ AI agent ─────── Cloudflare ───┘         ├─ /box/agent
    **Save both in your password manager.** The box keeps only one-way hashes; setup can also write the logins to a text file outside the folder. Next it shows a long `https://dash.cloudflare.com/...` link. Open all of it (it may wrap across lines; in Windows Terminal, select it and press Ctrl+Shift+C), sign in, and pick the domain. Setup creates the tunnel and the address, deletes that Cloudflare sign-in, starts the box, and prints its addresses.
 
    `./box setup` can run again at any time: it finishes or repairs what is missing and keeps what exists.
-4. **Check it:** open `http://localhost:8080` on that computer (on Windows, in a Windows browser), or the address from elsewhere, and sign in with the desktop login.
+4. **Check it:** open `http://localhost:8080` on that computer, or the address setup printed if port 8080 was taken (on Windows, in a Windows browser), or the address from elsewhere, and sign in with the desktop login.
 5. **Make the address private** (recommended). Otherwise anyone who learns the address reaches the login prompt. Cloudflare Access, free for up to 50 people, adds an email check. In the Cloudflare dashboard, under *Zero Trust → Access controls → Applications*:
    1. *Create new application → Self-hosted and private → Add public hostname*, with the box's address and no path. Add a policy with *Action: Allow* and an *Include* rule of *Emails*, listing the people who use the box.
    2. Create a second application the same way for the agents' paths: the box's address with the paths `mcp`, `box/mcp`, `box/files`, `box/boot-log`, and `accounts`. Give it a policy with *Action: Bypass* and *Include: Everyone*. Agents cannot answer the email check, and these paths still need the MCP login.
@@ -222,7 +222,8 @@ Start with `./box status`, then `./box logs`.
 | "Docker is not installed" or "not running" | Start Docker Desktop (or the docker service). On Windows, check *Resources → WSL integration → Ubuntu*. |
 | The build fails with "parent snapshot ... does not exist" or another build-cache error | Run `docker builder prune -af`, then the same `./box` command again. Volumes and sign-ins are untouched. |
 | "permission denied" talking to Docker, on Linux | Run `sudo usermod -aG docker "$USER"`, then sign out and back in. |
-| "port is already allocated", or nothing at `localhost:8080` | Another program or box uses the port. Set `BOX_LOCAL_PORT` in `.env` to another, such as `8081`, then `./box up`. |
+| Nothing at `localhost:8080` | Another program or box had the port when this box started, so the box moved to the next free one and said so. `./box status` shows its address on this computer. |
+| "port is already allocated" | Another program took the box's port while the box was running. Run `./box down`, then `./box up`; the box moves to a free port. |
 | Setup says the address is already in use | Something on the domain already has that name. Choose another, or remove that DNS record first if it is left from an earlier box. |
 | The browser says the address's connection is not secure | The address is more than one level below the domain. Set `BOX_HOSTNAME` in `.env` to one like `browserbox-<name>.<domain>`, then `./box new-tunnel`. |
 | The desktop lags or freezes at the address | Try `localhost` on the box's computer. Smooth there means the box is fine and the trouble is the path through the internet: the home upload, which carries the stream, or the tunnel reconnecting (`docker logs -t <name>-tunnel-1`). At the box's computer, use `localhost`. The desktop starts at 30 frames a second; a rate set in its sidebar is kept by that browser for that address, so `localhost` can run 60 and the address 30. |
@@ -259,7 +260,7 @@ Google challenges or locks accounts that seem to sign in from a new device or pl
 
 Each box has its own folder, name, volumes, logins, tunnel, and address, such as `browserbox-work.example.com` and `browserbox-family.example.com`. On one computer:
 
-- **Ports:** each box needs its own `BOX_LOCAL_PORT` in `.env` (8080, 8081, and so on), set before `./box setup`. They are not picked automatically.
+- **Ports:** each box takes the first free port from 8080 up when it starts, keeps it in `.env` as `BOX_LOCAL_PORT`, and keeps using it while it is free. `./box up` and `./box status` show the address on this computer.
 - **Folders:** the box is found by `BOX_NAME`, not by its folder, so a folder can be renamed while no `./box` command runs in it.
 - **Load:** each running box uses about 2 GB of memory. A web desktop costs CPU and upload only while it is visible: the stream pauses in a hidden tab and stops when no one is connected.
 - **Logins:** give each box's MCP login only to the agent, or Claude environment, for its repository.

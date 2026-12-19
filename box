@@ -133,6 +133,34 @@ build_image() {
     That removes only Docker's saved build steps; volumes and sign-ins stay."
 }
 
+port_in_use() {
+  (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+}
+
+# Starts the containers. If the box is stopped and another program, or
+# another box, has its local port, the box moves to the next free one and
+# says so. A running box keeps its port.
+box_up() {
+  local port first
+  port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"; first="${port}"
+  if [ -z "$(compose ps -q browser 2>/dev/null)" ]; then
+    while port_in_use "${port}"; do
+      port=$((port + 1))
+      [ "${port}" -le $((first + 50)) ] || die "Ports ${first} to $((port - 1)) are all in use on this computer. Set BOX_LOCAL_PORT in .env to a free one."
+    done
+  fi
+  if [ "${port}" != "$(env_get BOX_LOCAL_PORT)" ]; then
+    env_set BOX_LOCAL_PORT "${port}"
+    if [ "${port}" != "${first}" ]; then
+      info "Port ${first} is in use on this computer, so this box now opens at http://localhost:${port}"
+      case "$(env_get BOX_HOSTNAME)" in
+        none|"") if [ -f "${DIR}/agent-handoff.md" ]; then write_handoff; info "agent-handoff.md has the new address."; fi ;;
+      esac
+    fi
+  fi
+  compose up -d
+}
+
 wait_for_local() {
   local port url
   port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
@@ -327,7 +355,6 @@ show_logins() {
 
   here="$(pwd -P)"
   host="$(env_get BOX_HOSTNAME)"
-  port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
   while true; do
     printf '\n    Also save them to a text file? Press Enter to skip, type y for\n'
     printf '    ~/browserbox-%s-logins.txt, or type another path outside this folder: ' "$(name)"
@@ -354,7 +381,7 @@ show_logins() {
         if [ "${host}" != none ] && [ -n "${host}" ]; then
           printf 'Anywhere:          https://%s\n' "${host}"
         fi
-        printf 'On this computer:  http://localhost:%s\n' "${port}"
+        printf 'On this computer:  ./box status shows the address\n'
         for entry in "${NEW_LOGINS[@]}"; do
           IFS='|' read -r label user value <<<"${entry}"
           printf '\n%s\n  Username: %s\n  Password: %s\n' "${label}" "${user}" "${value}"
@@ -468,7 +495,7 @@ setup_tunnel() {
 
 start_box() {
   say "Starting the box"
-  compose up -d
+  box_up
   info "Waiting for it to answer..."
   wait_for_local || die "The box did not answer on this computer. See ./box logs"
   info "Up."
@@ -662,7 +689,7 @@ cmd_new_tunnel() {
   [ "$(env_get BOX_HOSTNAME)" != none ] || die "This box is local-only. Set BOX_HOSTNAME in .env first."
   say "Replacing the tunnel for $(env_get BOX_HOSTNAME)"
   create_tunnel replace
-  compose up -d
+  box_up
   info "Same address, new tunnel. The browser and the agent's settings are unchanged."
 }
 
@@ -689,7 +716,7 @@ cmd_status() {
   port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
   host="$(env_get BOX_HOSTNAME)"
   compose ps
-  printf '\nLocal front door:  %s\n' "$(http_state "http://127.0.0.1:${port}/" down)"
+  printf '\nLocal front door:  http://localhost:%s %s\n' "${port}" "$(http_state "http://127.0.0.1:${port}/" down)"
   if [ "${host}" = none ]; then
     printf 'Public address:    none (local-only)\n'
   elif [ -z "${host}" ]; then
@@ -717,7 +744,7 @@ cmd_agent() {
   esac
   # The switch lives in the profile volume, so the box must be running.
   if [ -z "$(compose ps -q browser 2>/dev/null)" ]; then
-    compose up -d
+    box_up
     wait_for_local || die "The box did not come up. See ./box logs"
   fi
   compose exec -T -u abc browser box-agent "$1"
@@ -897,7 +924,7 @@ accounts_add() {
   # The browser container picks up the route if this is the first account
   # (Chromium restarts and reopens its tabs); the accounts container, the
   # account list.
-  compose up -d
+  box_up
   wait_for_local || die "The box did not come back up. See ./box logs"
   for service in ${services//+/ }; do
     info "$(accounts_base)/accounts/${provider}/${account}/${service}"
@@ -917,7 +944,7 @@ accounts_remove() {
     compose --profile accounts stop accounts >/dev/null 2>&1 || true
     compose --profile accounts rm -f accounts >/dev/null 2>&1 || true
   fi
-  compose up -d
+  box_up
   wait_for_local || die "The box did not come back up. See ./box logs"
   case "${out}" in
     *not-revoked*) info "Removed ${account} and deleted its sign-in, but Google did not confirm ending it."
@@ -1011,14 +1038,14 @@ cmd_update() {
   fi
   build_image
   retire_gws
-  compose up -d
+  box_up
   wait_for_local || die "The box did not come back up. See ./box logs"
   info "Updated; same volumes."
 }
 
 case "${1:-}" in
   setup)       shift; cmd_setup "$@" ;;
-  up)          need_env; need_docker; ensure_accounts_volume; retire_gws; compose up -d; wait_for_local && info "Up." ;;
+  up)          need_env; need_docker; ensure_accounts_volume; retire_gws; box_up; wait_for_local && info "Up. On this computer: http://localhost:$(env_get BOX_LOCAL_PORT)" ;;
   down)        need_env; compose down; info "Stopped. The volumes are kept." ;;
   status)      cmd_status ;;
   agent)       shift; cmd_agent "$@" ;;

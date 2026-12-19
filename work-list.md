@@ -119,7 +119,6 @@ Decided: the browser only. Hold `/mcp` per MCP session, with "in use since…" f
 - [ ] **Request log with timings.** Caddy's JSON access log plus a `./box` command to read it. Tells agent activity from person activity.
 - [ ] **Tunnel over TCP.** `--protocol http2` on `cloudflared` in `compose.yaml`. One line; decide after the lag tests.
 - [ ] **`./box remove`.** Revoke every account, stop the box, delete its volumes and tunnel, list what must be removed by hand.
-- [ ] **Setup picks a free local port.** Today a second box fails unless `BOX_LOCAL_PORT` is set by hand.
 
 ## 3. Small
 
