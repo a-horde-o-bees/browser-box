@@ -595,15 +595,30 @@ release_get() {
   awk -F= -v k="$1" '$1==k { print substr($0, length(k) + 2) }' "${DIR}/box-release"
 }
 
+# The front door's answer at $1 as "401 (up)", or $2 when nothing answers.
+http_state() {
+  local code
+  code="$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$1" || true)"
+  case "${code}" in
+    401) printf '401 (up)' ;;
+    ""|000) printf '%s' "$2" ;;
+    *) printf '%s (401 = up)' "${code}" ;;
+  esac
+}
+
 cmd_status() {
   local port host
   need_env
   port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
   host="$(env_get BOX_HOSTNAME)"
   compose ps
-  printf '\nLocal front door:  %s\n' "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" || echo down) (401 = up)"
-  if [ "${host}" != none ]; then
-    printf 'Public address:    %s\n' "$(curl -s -o /dev/null -w '%{http_code}' "https://${host}/" || echo unreachable) (401 = up)"
+  printf '\nLocal front door:  %s\n' "$(http_state "http://127.0.0.1:${port}/" down)"
+  if [ "${host}" = none ]; then
+    printf 'Public address:    none (local-only)\n'
+  elif [ -z "${host}" ]; then
+    printf 'Public address:    not set; run ./box setup\n'
+  else
+    printf 'Public address:    %s %s\n' "${host}" "$(http_state "https://${host}/" unreachable)"
   fi
   if [ -f "${DIR}/box-release" ]; then
     printf 'Recipe:            %s, packaged %s\n' "$(release_get commit | cut -c1-7)" "$(release_get packaged)"
