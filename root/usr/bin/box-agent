@@ -4,7 +4,7 @@
 # Used by ./box agent and by the switch page at /box/agent.
 #
 # Off closes Chromium's debugging port, stops Playwright MCP, and closes
-# the Google Workspace servers' routes (see 55-box-gws): Google has
+# the account MCP servers' routes (see 55-box-accounts): Google has
 # refused sign-ins from a browser with that port open. Chromium is started
 # again to open or close the port, and reopens its tabs.
 set -euo pipefail
@@ -28,7 +28,7 @@ fi
 mkdir -p "${DIR}"
 printf '%s\n' "$1" > "${STATE}.new"
 mv -f "${STATE}.new" "${STATE}"
-# The front door refuses the Google Workspace servers while this exists.
+# The front door refuses the account MCP servers while this exists.
 if [ "$1" = off ]; then touch "${DIR}/agent-off"; else rm -f "${DIR}/agent-off"; fi
 
 # Ask Chromium's main process (not its helpers, which carry --type=) to
