@@ -97,18 +97,22 @@ STATUS="$(./box status)"; grep -q 'Agent access: *off' <<<"${STATUS}"
 STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
 ./box clean 14
 # Google Workspace: an account; its made-up OAuth client pasted through a
-# pipe the way a person pastes it at the prompt, after a bad one is refused;
-# a client file left in the files folder is deleted; its approval page.
+# pipe the way a person pastes it at the prompt, after a bad one and a file
+# argument are refused; a download in the files folder is left alone; its
+# approval page.
 ./box gws add One@Example.com </dev/null
-printf '%s' '{"installed":{"client_id":"123-leftover.apps.googleusercontent.com","client_secret":"x"}}' \
-  | docker compose --env-file .env exec -T browser sh -c 'cat > /config/box/mcp-output/files/client_secret_123-leftover.json'
+printf '%s' '{"installed":{"client_id":"123-download.apps.googleusercontent.com"}}' \
+  | docker compose --env-file .env exec -T browser sh -c 'cat > /config/box/mcp-output/files/client_secret_123-download.json'
 if printf '123-selftest.apps.googleusercontent.com\nnot a secret!\n' | ./box gws client >/dev/null 2>&1; then
   echo "FAIL: a malformed client secret was accepted"; exit 1
 fi
+if ./box gws client /dev/null </dev/null >/dev/null 2>&1; then
+  echo "FAIL: ./box gws client took a file"; exit 1
+fi
 OUT="$(printf '123-selftest.apps.googleusercontent.com\nGOCSPX-selftest_secret\n' | ./box gws client 2>&1)"
-grep -q "client_secret_123-leftover.json" <<<"${OUT}"
 if grep -q GOCSPX <<<"${OUT}"; then echo "FAIL: ./box gws client printed the secret"; exit 1; fi
-docker compose --env-file .env exec -T browser sh -c '! ls /config/box/mcp-output/files/client_secret_*' >/dev/null
+docker compose --env-file .env exec -T browser test -s /config/box/mcp-output/files/client_secret_123-download.json
+docker compose --env-file .env exec -T browser rm -f /config/box/mcp-output/files/client_secret_123-download.json
 docker run --rm --entrypoint sh -v "${TEST_NAME}-gws:/v" "${TEST_NAME}:local" -c 'grep -q "\"client_secret\":\"GOCSPX-selftest_secret\"" /v/client_secret.json && [ "$(stat -c %a /v/client_secret.json)" = 600 ]'
 OUT="$(./box gws auth one@example.com)"; grep -q "approval page is open in the box" <<<"${OUT}"
 OUT="$(./box gws)"; grep -q "one@example.com" <<<"${OUT}" && grep -q "not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
