@@ -868,8 +868,11 @@ accounts_client() {
     info "to Google as ${account}, in your own browser (not the box's: agents can"
     info "read the box's screen and its downloads), open"
     info "  https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true"
-    info "choose or create a project, keep \"Use this client for an AI-powered agent\""
-    info "selected, and create the client. Paste its ID and secret here."
+    info "choose or create a project. Application type: \"Desktop app\" (the link"
+    info "selects it; choose it yourself if the page asks). Keep \"Use this client"
+    info "for an AI-powered agent\" selected, and create the client. Paste its ID"
+    info "and secret here. The secret shows as you paste it, so you can see it"
+    info "arrived; it is kept only in the $(name)-accounts volume."
     if [ -n "${existing}" ]; then
       info "Or, to use a client already installed (one made in a Google Workspace"
       info "organization serves that organization's accounts), paste its ID and leave"
@@ -877,7 +880,7 @@ accounts_client() {
       printf '%s\n' "${existing}" | sed 's/^/      /'
     fi
     read -r -p "  Client ID: " id
-    read -r -s -p "  Client secret (not shown): " secret; echo
+    read -r -p "  Client secret: " secret
   else
     IFS= read -r id || true
     IFS= read -r secret || true
