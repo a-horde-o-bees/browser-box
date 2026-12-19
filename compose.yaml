@@ -26,6 +26,11 @@ services:
       # Google Workspace accounts, "email,...": when set, the front door
       # routes /gws/mcp to the gws container (empty = none).
       BOX_GWS_ACCOUNTS: ${BOX_GWS_ACCOUNTS:-}
+      # The web desktop's starting frame rate. The stream is encoded on the
+      # CPU and leaves home on the upload; 30 halves both against Selkies'
+      # 60. A rate picked in the sidebar is remembered by that browser for
+      # that address, so localhost can stay at 60 while the address runs 30.
+      SELKIES_FRAMERATE: "30"
     volumes:
       - profile:/config
     ports:
