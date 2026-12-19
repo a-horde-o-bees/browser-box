@@ -14,9 +14,15 @@ What follows from it:
 - Other account APIs could join later the same way, as one more path behind the front door.
 - The README's opening line ("a persistent Chromium…") needs rewording.
 
+**Decided 2026-12-19:** the repository is public, so it is for the owner and for anyone who finds it. Its documentation must be sound and clear enough for a stranger to install, run, and remove a box.
+
+What follows from it:
+
+- Setup and teardown both count: `./box remove`, Google Workspace teardown, and the free local port are real work, not polish.
+- Anything the README describes must work; a feature that does not work yet is marked so or left out.
+
 **Still open:**
 
-- [ ] Who is it for: the owner's own boxes only, or something other people install? This sets how much setup, teardown, and README polish is worth.
 - [ ] Which agents: Claude Code cloud sessions only, or any MCP client?
 - [ ] One agent at a time per box, or several? This decides the session lock (1b) and named logins (1c).
 - [ ] What is out of scope for good?
@@ -30,7 +36,7 @@ Not working yet on any box. With the goal decided, the sign-ins stay in the box,
 
 | Option | What it is | Effect on the project | Unknowns |
 |---|---|---|---|
-| Keep workspace-mcp | Community MCP server (taylorwilsdon) calling Google's APIs directly. Built, not yet working | None. Stays a hash-pinned Python dependency of about 100 packages | Whether Google's February 2027 terms allow it (below) |
+| Keep workspace-mcp | Community MCP server (taylorwilsdon) calling Google's APIs directly. Built, not yet working | None. Stays a hash-pinned Python dependency of about 100 packages | None: it stops meeting Google's terms on 2027-02-01 (below) |
 | Wrap gwscli | Google's official CLI in the `gws` container, behind an MCP wrapper we write | Swap the Python packages for one Google binary plus our own wrapper | See the gwscli facts below; each is work |
 | Pass through to Google's remote MCP servers | The box keeps each account's refresh token, and the front door forwards `/gws/...` to `drivemcp.googleapis.com/mcp/v1` and the like with a fresh token | Swap the Python packages for a small token refresher; Google maintains the tools | Whether the servers work without the client answering Google's approval forms; one path per account and product |
 
@@ -43,12 +49,21 @@ Not working yet on any box. With the goal decided, the sign-ins stay in the box,
 - Needs a Desktop OAuth client with "Use this client for an AI-powered agent" ticked.
 - No checksums or version pinning documented for the binary; telemetry is on by default.
 
-**Google's terms, effective 2027-02-01 (read second-hand, to verify):** the Workspace AI Tools Addendum requires external AI agents that read Workspace data to go through Google's MCP servers or gwscli, not the plain APIs. If that covers a personal box, workspace-mcp has about six weeks. Free tier: 5,000 requests a day per project per product.
+**Google's terms, from 2027-02-01** (Workspace AI Tools Addendum, `workspace.google.com/terms/ai-tools`, and the quota guide):
 
-- [ ] Read the Addendum itself: does it apply to one person's own OAuth client and own accounts?
-- [ ] Find out what fails today with workspace-mcp: the step and the message.
-- [ ] Try the pass-through: one Drive call to `drivemcp.googleapis.com/mcp/v1` with a token from an agentic client, from a plain MCP client.
-- [ ] Choose.
+- The Addendum: a tool that reaches Workspace data and "is or is driven by an AI Agent" must use a Google MCP server or gwscli. No exemption for personal use or for a person's own data.
+- The only carve-out is for apps used inside one Google Workspace organization, attested by its super admin. A personal Gmail account cannot use it.
+- So workspace-mcp, which calls the plain APIs, stops meeting the terms on that date. The stated consequence for plain-API agents is being held to the free tier's limits; the Addendum also lets Google restrict access.
+- A proxy counts as an access point, so the pass-through must forward openly to Google's servers and keep no user data.
+- Free tier: 5,000 requests a day per project per product, never billed.
+- Not stated by Google: whether the remote MCP servers serve personal Gmail accounts.
+
+**Leaning:** leave workspace-mcp. Try the pass-through first; wrap gwscli if the pass-through fails.
+
+- [x] Read the Addendum.
+- [ ] Try the pass-through: one Drive call to `drivemcp.googleapis.com/mcp/v1` with a token from an agentic OAuth client, from a plain MCP client, for a Workspace account and for a personal Gmail account.
+- [ ] Choose. Until then the README marks Google Workspace as not working yet.
+- [ ] Only if workspace-mcp stays: find out what fails today, the step and the message.
 
 ### 1b. One agent at a time on the browser
 
