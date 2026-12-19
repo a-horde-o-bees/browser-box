@@ -57,13 +57,21 @@ Finish this first, then check whether it can be built as intended (1a).
 
 ### 1a. Google Workspace: which way in
 
-Not working yet on any box. With the goal decided, the sign-ins stay in the box, which leaves three ways in:
+Not working yet on any box. workspace-mcp is dropped. The sign-ins stay in the box, which leaves two ways in:
 
-| Option | What it is | Effect on the project | Unknowns |
+| Order | Option | What it is | Effect on the project |
 |---|---|---|---|
-| Keep workspace-mcp | Community MCP server (taylorwilsdon) calling Google's APIs directly. Built, not yet working | None. Stays a hash-pinned Python dependency of about 100 packages | None: it stops meeting Google's terms on 2027-02-01 (below) |
-| Wrap gwscli | Google's official CLI in the `gws` container, behind an MCP wrapper we write | Swap the Python packages for one Google binary plus our own wrapper | See the gwscli facts below; each is work |
-| Pass through to Google's remote MCP servers | The box keeps each account's refresh token, and the front door forwards `/gws/...` to `drivemcp.googleapis.com/mcp/v1` and the like with a fresh token | Swap the Python packages for a small token refresher; Google maintains the tools | Whether the servers work without the client answering Google's approval forms; one path per account and product |
+| First | Pass through to Google's remote MCP servers | The box keeps each account's refresh token, and the front door forwards each account's path to `drivemcp.googleapis.com/mcp/v1` and the like with a fresh token | Swap the Python packages for a small token refresher; Google maintains the tools |
+| Fallback | Wrap gwscli | Google's official CLI in the `gws` container, behind an MCP wrapper we write. Also allowed after 2027-02-01 | One Google binary plus our own wrapper, which then has tools of its own and must carry approvals itself. The fallback if the remote servers do not serve personal Gmail accounts or approvals cannot pass through |
+
+**Found by probing Google's Drive server without a sign-in (2026-12-19):**
+
+- It answers from a cloud session, and its tool list needs no sign-in.
+- It keeps no session: each request stands alone and gets a plain JSON reply. So the pass-through can be the front door adding a token to each request, with no MCP code of ours in between.
+- `/mcp/v1` offers 18 tools; `/mcp/v1self`, for clients that cannot show approval forms, offers 12 (no sharing, comments, or access requests).
+- A call with no token gets 401.
+
+**With a sign-in:** `spike/google-mcp-probe.py`, run by the owner at home, signs one account in and reports whether calls are accepted, for which kind of account, and what an approval request looks like. Delete `spike/` once 1a is chosen.
 
 **gwscli facts, from Google's guide:**
 
@@ -83,12 +91,11 @@ Not working yet on any box. With the goal decided, the sign-ins stay in the box,
 - Free tier: 5,000 requests a day per project per product, never billed.
 - Not stated by Google: whether the remote MCP servers serve personal Gmail accounts.
 
-**Leaning:** leave workspace-mcp. Try the pass-through first; wrap gwscli if the pass-through fails.
-
 - [x] Read the Addendum.
-- [ ] Try the pass-through: one Drive call to `drivemcp.googleapis.com/mcp/v1` with a token from an agentic OAuth client, from a plain MCP client, for a Workspace account and for a personal Gmail account.
+- [ ] Owner: create the agentic OAuth client and run the probe, for a personal Gmail account and, if there is one, a Workspace account.
+- [ ] If personal Gmail is refused: try gwscli with the same client and account.
 - [ ] Choose. Until then the README marks Google Workspace as not working yet.
-- [ ] Only if workspace-mcp stays: find out what fails today, the step and the message.
+- [ ] Remove workspace-mcp (`gws/`, its route, `./box gws`) when its replacement is built.
 
 ### 1b. One agent session at a time on the browser
 
