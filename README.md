@@ -146,18 +146,24 @@ Optional. Besides the browser, the box can run a Google Workspace MCP server for
 
 Each account is approved once, in the box's browser. Its sign-in (a refresh token) stays in the `<name>-gws` volume on the box's computer and renews itself, so no agent session ever signs in.
 
-1. **Make an OAuth client in Google Cloud**, as a Google account that will use it (for Google Workspace, any account in the organization). In the box's browser, at [console.cloud.google.com](https://console.cloud.google.com):
+1. **Make an OAuth client in Google Cloud**, once per box, as a Google account that will use it (for Google Workspace, any account in the organization). Use your own browser, not the box's: agents can read the box's screen and its downloads, and step 4 shows the client's secret. At [console.cloud.google.com](https://console.cloud.google.com):
    1. Create a project, such as `browser-box-mcp`.
    2. Under *APIs & Services → Library*, enable the **Google Drive API**, **Google Docs API**, and **Google Sheets API**.
    3. Under *Google Auth Platform*, choose *Get started*: an app name, a support email, and **Audience: Internal**. Internal lets only your organization's accounts use the client, and needs no review by Google. (A personal Gmail account cannot choose Internal: choose External, add the account as a test user, and *Publish app*; in *Testing* Google ends the sign-in after 7 days.)
-   4. Under *Clients*, *Create client*, **Application type: Desktop app**. In the dialog that shows the new client, choose *Download JSON*: Google shows the client's secret only there, once. The box's browser saves it to the files folder, where the next step finds it. (If the dialog was closed first, delete the client and create another.)
-2. **Add each account:** on the box's computer,
+   4. Under *Clients*, *Create client*, **Application type: Desktop app**. Leave the dialog that shows the new client open: Google shows the client's secret only there, once. (If it was closed first, open the client, choose *Add secret*, copy that one, and delete the old secret once the box works.)
+2. **Install the client, then add each account:** on the box's computer,
 
    ```bash
-   cd ~/browser-box && ./box gws add <email>
+   cd ~/browser-box && ./box gws client
    ```
 
-   such as `./box gws add me@example.com`. The first one also moves the downloaded client into the `<name>-gws` volume and deletes it from the files folder (or run `./box gws client [FILE]` to install one). The first one also restarts the browser once, to route the server's address, and it reopens its tabs.
+   asks for the client ID and secret: copy each from Google's dialog and paste it (the secret is not shown as you paste). The box writes them into the `<name>-gws` volume, readable only by the `gws` container, and never into its browser or files folder. To install a downloaded client JSON instead, give its path, `./box gws client FILE`, and delete the file afterwards. Then, for each account,
+
+   ```bash
+   ./box gws add <email>
+   ```
+
+   such as `./box gws add me@example.com`. The first one also restarts the browser once, to route the server's address, and it reopens its tabs.
 3. **Approve each account's access, once:** the account must be signed in to Google in the box's browser (Install, step 7). Then
 
    ```bash
@@ -169,6 +175,7 @@ Each account is approved once, in the box's browser. Its sign-in (a refresh toke
 
 Notes:
 - **What it can do:** the server acts as whichever approved account a call names, with that account's access to Drive, shared drives included, Docs, and Sheets. Tools that change who a file is shared with are left out; set `BOX_GWS_DISABLED_TOOLS=` (empty) in `.env` to offer them, or list other tools to leave out. `BOX_GWS_TOOLS` adds other services, such as `gmail` or `calendar`, after the APIs are enabled; approve each account again afterwards, since that asks for more access.
+- **Adding an account later** needs only steps 2 (`./box gws add`) and 3: the client is installed once per box. An Internal client serves only its organization's accounts, so a personal Gmail account cannot use it; to add one, switch the project's audience to External and add the account as a test user (see step 1).
 - **The approval link works only in the box's browser:** Google sends the browser back to `http://localhost:<port>`, which inside the box reaches the server's OAuth callback and nothing else.
 - **Taking access away:** `./box gws remove <email>` deletes the stored sign-in. To end Google's side too, remove the app at [myaccount.google.com/connections](https://myaccount.google.com/connections) while signed in as that account. A Google Workspace admin can also block or limit the client in the Admin console.
 - **If a tool says Google authentication is needed,** the approval was never given, was withdrawn, or the account's password changed: run `./box gws auth <email>` again.
@@ -190,7 +197,7 @@ Notes:
 | `./box gws` | Show the Google Workspace server's address, its accounts, and whether each is approved |
 | `./box gws add EMAIL`, `./box gws remove EMAIL` | Add an account to the Google Workspace server, or remove one and its stored sign-in |
 | `./box gws auth EMAIL` | Open Google's approval page for that account in the box's browser |
-| `./box gws client [FILE]` | Install the OAuth client: FILE, or the newest `client_secret*.json` in the files folder |
+| `./box gws client [FILE]` | Install the OAuth client: asks for its ID and secret, or reads a client JSON from FILE. Deletes any client file left in the box's files folder |
 
 ## Where the secrets are
 
