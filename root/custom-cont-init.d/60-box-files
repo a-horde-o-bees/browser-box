@@ -1,0 +1,9 @@
+#!/usr/bin/with-contenv bash
+# The files folder: Chromium's download folder by policy, the folder
+# /box/files moves files in and out of, and the place Playwright MCP's
+# browser_file_upload takes files from (it only reads inside its output
+# folder). Made before Chromium starts, owned by the user it runs as.
+
+FILES=/config/box/mcp-output/files
+mkdir -p "${FILES}"
+chown abc:abc /config/box/mcp-output "${FILES}"

@@ -21,6 +21,11 @@ services:
       # For the links the box hands to people.
       BOX_HOSTNAME: ${BOX_HOSTNAME:-none}
       BOX_LOCAL_PORT: ${BOX_LOCAL_PORT:-8080}
+      # Days to keep agent tool output before the daily cleanup deletes it.
+      BOX_KEEP_DAYS: ${BOX_KEEP_DAYS:-14}
+      # Google Workspace accounts, "email,...": when set, the front door
+      # routes /gws/mcp to the gws container (empty = none).
+      BOX_GWS_ACCOUNTS: ${BOX_GWS_ACCOUNTS:-}
       # The web desktop's starting frame rate. The stream is encoded on the
       # CPU and leaves home on the upload; 30 halves both against Selkies'
       # 60. A rate picked in the sidebar is remembered by that browser for
@@ -47,7 +52,24 @@ services:
     depends_on:
       - browser
 
-# Both external, so no compose command can delete them; ./box setup creates them.
+  # Started only when COMPOSE_PROFILES includes gws (./box gws add does
+  # this): one Google Workspace MCP server for every account, reached only
+  # through the browser container's front door, never a port of its own.
+  gws:
+    build: ./gws
+    image: ${BOX_NAME}-gws:local
+    profiles: [gws]
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+      BOX_GWS_ACCOUNTS: ${BOX_GWS_ACCOUNTS:-}
+      BOX_GWS_TOOLS: ${BOX_GWS_TOOLS:-drive docs sheets}
+      # Sharing changes are off unless .env says otherwise.
+      BOX_GWS_DISABLED_TOOLS: ${BOX_GWS_DISABLED_TOOLS-manage_drive_access,set_drive_file_permissions}
+    volumes:
+      - gws:/data
+
+# All external, so no compose command can delete them; ./box creates them.
 volumes:
   # The browser profile: the box's sign-ins and its identity to Google.
   profile:
@@ -57,3 +79,7 @@ volumes:
   tunnel:
     external: true
     name: ${BOX_NAME}-tunnel
+  # The Google Workspace server's OAuth client and stored sign-ins.
+  gws:
+    external: true
+    name: ${BOX_NAME}-gws

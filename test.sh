@@ -30,7 +30,7 @@ step() { printf '\n==> %s\n' "$*"; }
 cleanup() {
   if [ "${FAST}" = 0 ] && [ -f "${UNPACKED}/.env" ]; then
     (cd "${UNPACKED}" && ./box down >/dev/null 2>&1) || true
-    docker volume rm -f "${TEST_NAME}-profile" "${TEST_NAME}-tunnel" >/dev/null 2>&1 || true
+    docker volume rm -f "${TEST_NAME}-profile" "${TEST_NAME}-tunnel" "${TEST_NAME}-gws" >/dev/null 2>&1 || true
   fi
   rm -rf "${WORK}"
 }
@@ -58,12 +58,12 @@ tar -xzf "${PACKAGE}" -C "${WORK}"
 cd "${UNPACKED}"
 
 step "Lint"
-for f in box smoke-test.sh root/usr/bin/box-agent root/usr/bin/wrapped-chromium \
+for f in box smoke-test.sh gws/run root/usr/bin/box-agent root/usr/bin/box-clean root/usr/bin/wrapped-chromium \
          root/custom-services.d/* root/custom-cont-init.d/*; do
   bash -n "${f}"
 done
-shellcheck box smoke-test.sh
-shellcheck -s bash root/usr/bin/box-agent root/usr/bin/wrapped-chromium \
+shellcheck box smoke-test.sh gws/run
+shellcheck -s bash root/usr/bin/box-agent root/usr/bin/box-clean root/usr/bin/wrapped-chromium \
   root/custom-services.d/* root/custom-cont-init.d/*
 node --check root/usr/local/lib/box/helper.js
 bash -n "${SELF}" && shellcheck "${SELF}"
@@ -76,9 +76,10 @@ fi
 
 step "Build a test copy"
 docker build --pull -t browser-box:test .
+docker build --pull -t browser-box-gws:test gws
 
 step "Smoke test it (no accounts, discarded afterwards)"
-./smoke-test.sh browser-box:test
+./smoke-test.sh browser-box:test browser-box-gws:test
 
 step "Run ./box the way a person would (local-only, discarded afterwards)"
 sed -e "s/^BOX_NAME=.*/BOX_NAME=${TEST_NAME}/" -e "s/^BOX_LOCAL_PORT=.*/BOX_LOCAL_PORT=${TEST_PORT}/" \
@@ -94,6 +95,27 @@ grep -q "http://localhost:${TEST_PORT}/mcp" agent-handoff.md && ! grep -q '@[A-Z
 STATUS="$(./box status)"; grep -q 'Agent access: *off' <<<"${STATUS}"
 ./box agent on
 STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
+./box clean 14
+# Google Workspace: an account; its made-up OAuth client pasted through a
+# pipe the way a person pastes it at the prompt, after a bad one is refused;
+# a client file left in the files folder is deleted; its approval page.
+./box gws add One@Example.com </dev/null
+printf '%s' '{"installed":{"client_id":"123-leftover.apps.googleusercontent.com","client_secret":"x"}}' \
+  | docker compose --env-file .env exec -T browser sh -c 'cat > /config/box/mcp-output/files/client_secret_123-leftover.json'
+if printf '123-selftest.apps.googleusercontent.com\nnot a secret!\n' | ./box gws client >/dev/null 2>&1; then
+  echo "FAIL: a malformed client secret was accepted"; exit 1
+fi
+OUT="$(printf '123-selftest.apps.googleusercontent.com\nGOCSPX-selftest_secret\n' | ./box gws client 2>&1)"
+grep -q "client_secret_123-leftover.json" <<<"${OUT}"
+if grep -q GOCSPX <<<"${OUT}"; then echo "FAIL: ./box gws client printed the secret"; exit 1; fi
+docker compose --env-file .env exec -T browser sh -c '! ls /config/box/mcp-output/files/client_secret_*' >/dev/null
+docker run --rm --entrypoint sh -v "${TEST_NAME}-gws:/v" "${TEST_NAME}:local" -c 'grep -q "\"client_secret\":\"GOCSPX-selftest_secret\"" /v/client_secret.json && [ "$(stat -c %a /v/client_secret.json)" = 600 ]'
+OUT="$(./box gws auth one@example.com)"; grep -q "approval page is open in the box" <<<"${OUT}"
+OUT="$(./box gws)"; grep -q "one@example.com" <<<"${OUT}" && grep -q "not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
+grep -q '^COMPOSE_PROFILES=gws$' .env
+./box handoff; grep -q "http://localhost:${TEST_PORT}/gws/mcp" agent-handoff.md
+./box gws remove one@example.com
+grep -q '^BOX_GWS_ACCOUNTS=$' .env && grep -q '^COMPOSE_PROFILES=$' .env
 ./box new-secrets mcp </dev/null
 ./box update "${PACKAGE}"
 ./box down

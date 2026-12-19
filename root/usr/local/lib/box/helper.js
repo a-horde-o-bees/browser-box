@@ -5,19 +5,29 @@
 //               on or off, made for a phone
 //   /box/mcp    agents (MCP login): an MCP server with one tool,
 //               hand_to_person, and the rules for using the box
+//   /box/files  agents (MCP login): list, download, upload, and delete
+//               files in the folder the browser downloads to and uploads from
 // Usage: node helper.js <socket path>
 'use strict';
 
 const http = require('node:http');
 const fs = require('node:fs');
 const { execFile } = require('node:child_process');
+const { pipeline } = require('node:stream/promises');
+const { Transform } = require('node:stream');
 
 const SOCKET = process.argv[2] || '/run/box/helper.sock';
 const AGENT = process.env.BOX_AGENT_CMD || '/usr/bin/box-agent';
+const ACCESS = process.env.BOX_ACCESS_FILE || '/config/box/agent-access';
 const CDP = process.env.BOX_CDP || 'http://127.0.0.1:9222';
 const HOST = process.env.BOX_HOSTNAME || 'none';
 const PORT = process.env.BOX_LOCAL_PORT || '8080';
 const MAX_BODY = 1024 * 1024;
+// Inside Playwright MCP's output folder, the only place its browser_file_upload
+// takes files from; Chromium's download folder by policy.
+const FILES = process.env.BOX_FILES_DIR || '/config/box/mcp-output/files';
+// Cloudflare's free plan refuses larger requests through the tunnel.
+const FILES_MAX = (Number(process.env.BOX_FILES_MAX_MB) || 100) * 1024 * 1024;
 
 function boxLink() {
   return HOST && HOST !== 'none' ? `https://${HOST}/` : `http://localhost:${PORT}/`;
@@ -123,7 +133,9 @@ const INSTRUCTIONS = `This browser box is a persistent Chromium signed in to rea
 - Never sign out, change passwords or security settings, or read passwords out of a password manager.
 - Fill in forms, but stop before submitting a payment, signature, or attestation: a person does that step.
 - When a site shows a CAPTCHA, a sign-in, a "verify it's you" check, or anything else only the account owner should do, do not try to get past it. Call hand_to_person, give the person the link it returns, and wait until they say they are done.
-- Never ask anyone for a password in the chat.`;
+- Never ask anyone for a password in the chat.
+
+Files: the browser saves downloads to ${FILES}, and browser_file_upload takes files from there. ${boxLink()}box/files moves files between you and that folder, with the same login as this server: GET /box/files lists them (with the path to give browser_file_upload), GET or PUT /box/files/NAME downloads or uploads one (NAME URL-encoded, no slashes, up to ${FILES_MAX / 1024 / 1024} MB), DELETE /box/files/NAME removes it.`;
 
 const TOOLS = [{
   name: 'hand_to_person',
@@ -212,6 +224,119 @@ async function handleMcp(req, res) {
   return send(res, 200, 'application/json', JSON.stringify(Array.isArray(body) ? replies : replies[0]));
 }
 
+// --- /box/files: the folder the browser downloads to and uploads from --------
+
+function accessOn() {
+  try { return fs.readFileSync(ACCESS, 'utf8').trim() !== 'off'; } catch { return true; }
+}
+
+// One file directly in the folder: no slashes, nothing hidden (uploads in
+// progress start with a dot), nothing a filesystem would refuse.
+function fileName(raw) {
+  let name;
+  try { name = decodeURIComponent(raw); } catch { return null; }
+  if (!name || name.startsWith('.') || Buffer.byteLength(name) > 200) return null;
+  if (/[/\\\u0000-\u001f\u007f]/.test(name)) return null;
+  return name;
+}
+
+async function regularFile(full) {
+  try { return (await fs.promises.lstat(full)).isFile(); } catch (e) {
+    if (e.code === 'ENOENT') return false;
+    throw e;
+  }
+}
+
+async function listFiles() {
+  let entries;
+  try { entries = await fs.promises.readdir(FILES, { withFileTypes: true }); } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  }
+  const files = [];
+  for (const e of entries) {
+    // Skip hidden files and Chromium's downloads still in progress.
+    if (!e.isFile() || e.name.startsWith('.') || e.name.endsWith('.crdownload')) continue;
+    const path = `${FILES}/${e.name}`;
+    try {
+      const s = await fs.promises.stat(path);
+      files.push({ name: e.name, bytes: s.size, modified: s.mtime.toISOString(), path });
+    } catch { /* removed meanwhile */ }
+  }
+  return files.sort((a, b) => b.modified.localeCompare(a.modified));
+}
+
+async function getFile(req, res, full, name) {
+  if (!(await regularFile(full))) return send(res, 404, 'text/plain', 'No such file\n');
+  const { size } = await fs.promises.stat(full);
+  res.writeHead(200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Length': size,
+    'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+    'Cache-Control': 'no-store',
+  });
+  if (req.method === 'HEAD') return res.end();
+  try {
+    await pipeline(fs.createReadStream(full), res);
+  } catch (e) {
+    // The client hanging up early is theirs to retry, not an error here.
+    if (e.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw e;
+  }
+}
+
+async function putFile(req, res, full, name) {
+  const declared = Number(req.headers['content-length']);
+  if (declared > FILES_MAX) {
+    return send(res, 413, 'text/plain', `Too large: at most ${FILES_MAX / 1024 / 1024} MB\n`, { Connection: 'close' });
+  }
+  await fs.promises.mkdir(FILES, { recursive: true });
+  // Written to a hidden name first, so a half-written file never shows up.
+  const tmp = `${FILES}/.upload-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  let bytes = 0;
+  const limit = new Transform({
+    transform(chunk, _enc, done) {
+      bytes += chunk.length;
+      done(bytes > FILES_MAX ? new Error(`upload over ${FILES_MAX} bytes`) : null, chunk);
+    },
+  });
+  try {
+    await pipeline(req, limit, fs.createWriteStream(tmp, { flags: 'wx', mode: 0o644 }));
+    await fs.promises.rename(tmp, full);
+  } catch (e) {
+    await fs.promises.rm(tmp, { force: true });
+    if (bytes > FILES_MAX) {
+      return send(res, 413, 'text/plain', `Too large: at most ${FILES_MAX / 1024 / 1024} MB\n`, { Connection: 'close' });
+    }
+    throw e;
+  }
+  return send(res, 201, 'application/json', `${JSON.stringify({ name, bytes, path: full }, null, 2)}\n`);
+}
+
+async function deleteFile(res, full, name) {
+  if (!(await regularFile(full))) return send(res, 404, 'text/plain', 'No such file\n');
+  await fs.promises.unlink(full);
+  return send(res, 200, 'application/json', `${JSON.stringify({ deleted: name })}\n`);
+}
+
+async function handleFiles(req, res, path) {
+  // The switch turns off everything agents can reach, this included.
+  if (!accessOn()) return send(res, 503, 'text/plain', 'Agent access is off; the owner turns it on at /box/agent.\n');
+  if (path === '/box/files' || path === '/box/files/') {
+    if (req.method !== 'GET') return send(res, 405, 'text/plain', 'Method not allowed\n', { Allow: 'GET' });
+    return send(res, 200, 'application/json', `${JSON.stringify(await listFiles(), null, 2)}\n`);
+  }
+  const name = fileName(path.slice('/box/files/'.length));
+  if (!name) return send(res, 400, 'text/plain', 'Bad file name: one name, URL-encoded, with no slashes, not starting with a dot, at most 200 bytes.\n');
+  const full = `${FILES}/${name}`;
+  switch (req.method) {
+    case 'GET':
+    case 'HEAD': return getFile(req, res, full, name);
+    case 'PUT': return putFile(req, res, full, name);
+    case 'DELETE': return deleteFile(res, full, name);
+    default: return send(res, 405, 'text/plain', 'Method not allowed\n', { Allow: 'GET, HEAD, PUT, DELETE' });
+  }
+}
+
 // --- server ------------------------------------------------------------------
 
 const server = http.createServer(async (req, res) => {
@@ -219,6 +344,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (path === '/box/agent') return await handleAgent(req, res);
     if (path === '/box/mcp') return await handleMcp(req, res);
+    if (path === '/box/files' || path.startsWith('/box/files/')) return await handleFiles(req, res, path);
     return send(res, 404, 'text/plain', 'Not found\n');
   } catch (e) {
     console.error(`[box-helper] ${req.method} ${path}: ${e.message}`);
