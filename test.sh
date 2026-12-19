@@ -126,5 +126,14 @@ echo 'BOX_GWS_ACCOUNTS=old@example.com' >> .env
 OUT="$(./box update "${PACKAGE}")"; grep -q "Google Workspace has moved" <<<"${OUT}"
 grep -q '^BOX_GWS_ACCOUNTS=$' .env
 ./box down
+# A stopped box whose port is taken moves to the next free one and says so.
+python3 -m http.server "${TEST_PORT}" --bind 127.0.0.1 >/dev/null 2>&1 &
+SQUATTER=$!
+sleep 1
+OUT="$(./box up)"; kill "${SQUATTER}"
+grep -q "now opens at http://localhost:$((TEST_PORT + 1))" <<<"${OUT}" && grep -q "^BOX_LOCAL_PORT=$((TEST_PORT + 1))\$" .env
+grep -q "http://localhost:$((TEST_PORT + 1))/mcp" agent-handoff.md
+STATUS="$(./box status)"; grep -q "Local front door:  http://localhost:$((TEST_PORT + 1)) 401" <<<"${STATUS}"
+./box down
 
 step "All tests passed"
