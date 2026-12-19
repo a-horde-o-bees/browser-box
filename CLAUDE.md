@@ -4,6 +4,7 @@ A Docker-hosted Chromium with a web desktop for people and Playwright MCP for AI
 
 ## Paths
 
+- `work-list.md` — open work, ordered by how much each item could change the structure and dependencies; the goal questions come first
 - `README.md` — what the box is, install and setup, commands, where secrets live, recovery, keeping Google's device checks quiet, pilot checklist, rules for an agent's use of a box
 - `box` — the script people run: setup (asks the box name and Cloudflare domain, shows the address, writes `agent-handoff.md` for the agent that will use the box), start and stop, status, agent access switch, login and tunnel replacement, updates, cleanup, Google Workspace server (`./box gws`)
 - `Dockerfile`, `compose.yaml`, `.env.example` — the image, the containers and volumes, and the settings template
