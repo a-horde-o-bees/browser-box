@@ -11,6 +11,22 @@ With that one login, an agent gets:
 
 Each box starts as a fresh browser and keeps its sign-ins across restarts and updates. For another set of accounts, run another box.
 
+## What it is for
+
+Problems an agent runs into when it works with your accounts, and what a box does about each:
+
+| Problem | What a box does |
+|---|---|
+| **Which profile?** With several Chrome profiles open, an agent that drives your own browser cannot tell which one holds the accounts for the job. | A box is one named set of accounts. The agent is pointed at a box, so there is nothing to guess. For another set, run another box. |
+| **Two accounts at one service.** Google's Drive server has one address for everyone, and agent tools that keep one sign-in per server address can hold only one account there. | Each account gets its own address in the box, so an agent can use several at once and names the one it means. |
+| **Cloud agents cannot sign in.** An agent running in the cloud has no browser of yours to sign in with and cannot reach a browser on your computer. It can send a fixed login. | One login reaches the box from anywhere, and the box holds the sign-ins. |
+| **The agent holding your sign-ins.** Giving an agent passwords, or handing your tokens to a hosted service, puts them out of your hands. | Sign-ins stay in the box, on your computer. The agent holds only the box's login, which you can replace or switch off. |
+| **Agents in your everyday browser.** An agent working in your own Chrome works among everything else you are signed in to. | A box starts as a fresh browser and holds only the accounts you sign in to there. |
+| **Most services have no API for agents.** | The agent uses the service's website, in a real browser signed in to the account. |
+| **Steps only a person can do,** such as CAPTCHAs, sign-ins, and final submits. | The agent hands the tab to you with a link, and you do the step from any device. |
+| **Google's rules for AI agents.** From 2027-02-01 Google's terms require an agent that reaches Workspace data to use Google's own MCP servers or its command-line tool. | The box forwards to Google's own MCP servers and changes nothing, so Google's tools and its approval requests reach the agent as Google sent them. |
+| **Google's new-device checks.** A browser that turns up from a new place or as a new device gets challenged. | The box is always the same browser at your home connection. |
+
 **Status:** pilot. Tested on GitHub on every change.
 
 ## How it fits together
