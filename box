@@ -984,16 +984,12 @@ accounts_auth() {
   esac
 
   say "Approve access for ${account}"
-  if [ "$(compose exec -T browser box-agent status 2>/dev/null | tr -d '\r')" = on ] \
-     && compose exec -T browser curl -fs -o /dev/null -X PUT "http://127.0.0.1:9222/json/new?${url}"; then
-    info "Google's approval page is open in the box's browser. Open the box"
-    info "($(accounts_base)), choose ${account} if asked, check the access listed, and"
-    info "choose Allow. The page then says the box can act as ${account}."
-  else
-    info "Open this link in the box's own browser (it works only there), choose"
-    info "${account} if asked, and choose Allow:"
-    printf '\n%s\n\n' "${url}"
-  fi
+  info "Copy this link and open it in the box's own browser, in the web desktop at"
+  info "$(accounts_base) (it works only there). Google must show"
+  info "${account}: if it shows another account, switch to ${account} before"
+  info "going on. Check the access listed and choose Allow. The page then says the"
+  info "box can act as ${account}."
+  printf '\n%s\n\n' "${url}"
   info "The link works for ten minutes. Afterwards, ./box accounts shows ${account} as approved."
 }
 

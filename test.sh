@@ -112,7 +112,7 @@ fi
 OUT="$(printf '123-selftest.apps.googleusercontent.com\nGOCSPX-selftest_secret\n' | ./box accounts add google one@example.com 2>&1)"
 if grep -q GOCSPX <<<"${OUT}"; then echo "FAIL: ./box accounts add printed the secret"; exit 1; fi
 docker run --rm --entrypoint sh -v "${TEST_NAME}-accounts:/v" "${TEST_NAME}:local" -c 'f=/v/clients/123-selftest.apps.googleusercontent.com.json; grep -q "GOCSPX-selftest_secret" "$f" && [ "$(stat -c %a "$f")" = 600 ]'
-OUT="$(./box accounts auth google one@example.com)"; grep -q "approval page is open in the box" <<<"${OUT}"
+OUT="$(./box accounts auth google one@example.com)"; grep -q "^https://.*login_hint=one%40example.com" <<<"${OUT}"
 OUT="$(./box accounts)"; grep -q "one@example.com: not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
 grep -q '^COMPOSE_PROFILES=accounts$' .env
 ./box handoff; grep -q "http://localhost:${TEST_PORT}/accounts/google/one@example.com/drive" agent-handoff.md
