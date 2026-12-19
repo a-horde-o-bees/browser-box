@@ -46,7 +46,7 @@ Finish this first, then check whether it can be built as intended (1a).
 
 **Then, can it be built as intended?** Each needs a test, not an argument:
 
-- [ ] Do Google's MCP servers accept calls forwarded by the box with an account's token?
+- [x] Do Google's MCP servers accept a call made with an account's token? Yes, for a Workspace account.
 - [ ] Does an approval request from Google's server survive the trip through the box and show up in Claude Code?
 - [ ] Do Google's MCP servers serve personal Gmail accounts?
 - [x] Does Playwright MCP give each connection to `/mcp` its own session id? Yes, tested on the box's version (0.0.87): each new connection gets its own id, and a request with no id or an unknown one is refused. The browser lock can be built on it.
@@ -71,7 +71,20 @@ Not working yet on any box. workspace-mcp is dropped. The sign-ins stay in the b
 - `/mcp/v1` offers 18 tools; `/mcp/v1self`, for clients that cannot show approval forms, offers 12 (no sharing, comments, or access requests).
 - A call with no token gets 401.
 
-**With a sign-in:** `spike/google-mcp-probe.py`, run by the owner at home, signs one account in and reports whether calls are accepted, for which kind of account, and what an approval request looks like. Delete `spike/` once 1a is chosen.
+**Found with a sign-in (owner's probe run, Workspace account, 2026-12-19):**
+
+- A call made with the account's token is accepted: listing and creating files both worked. The sign-in issued a refresh token.
+- Trashing was refused with error -32021: the action needs approval, and the probe had not said it can show approval forms.
+
+**How approvals work (Google's guide, and probing):**
+
+- Google's servers use the 2026-07-28 MCP protocol for approvals. The client says on every request that it can show forms. The server answers a call that needs approval with a form (allow once, always allow, deny) instead of a result, and the client sends the same call again with the answer.
+- No connection is held open, so a pass-through that forwards requests unchanged carries approvals with nothing of ours in between.
+- The same servers also answer the older protocol, but with no approvals: calls that need one are refused.
+- So approvals reach the agent only if Claude Code talks the 2026-07-28 protocol to the box. Its documentation says it does from version 2.1.274; whether it answers this kind of form on a tool call is not documented. This is the test that decides the pass-through.
+- Google's guide covers personal Gmail accounts: reads never ask, private writes mostly do not, sharing and sending ask, trashing always asks.
+
+**Probe:** `spike/google-mcp-probe.py`, run by the owner at home. Now uses the 2026-07-28 protocol and answers the trash approval. Delete `spike/` once 1a is chosen.
 
 **gwscli facts, from Google's guide:**
 
@@ -92,7 +105,9 @@ Not working yet on any box. workspace-mcp is dropped. The sign-ins stay in the b
 - Not stated by Google: whether the remote MCP servers serve personal Gmail accounts.
 
 - [x] Read the Addendum.
-- [ ] Owner: create the agentic OAuth client and run the probe, for a personal Gmail account and, if there is one, a Workspace account.
+- [x] Owner: create the agentic OAuth client and run the probe on a Workspace account.
+- [ ] Owner: run the updated probe on a personal Gmail account, to see the account accepted and an approval answered.
+- [ ] Claude Code through a pass-through: does an approval form show up, and can it be answered? Needs a throwaway forwarder at home or the test box up.
 - [ ] If personal Gmail is refused: try gwscli with the same client and account.
 - [ ] Choose. Until then the README marks Google Workspace as not working yet.
 - [ ] Remove workspace-mcp (`gws/`, its route, `./box gws`) when its replacement is built.
