@@ -152,7 +152,7 @@ To add a Google account:
    ```
 
    That gives it Drive, Docs, and Sheets. To choose, name the services: any of `drive docs sheets slides gmail calendar tasks`. The first account restarts the browser once, which reopens its tabs.
-2. **Make its OAuth client,** when the command asks for one. Use your own browser, not the box's: agents can read the box's screen. Signed in to Google as that account, open the link the command shows, choose or create a project, keep **Use this client for an AI-powered agent** selected, and create the client. Paste its ID and secret at the prompt; the secret is not shown. They go into the `<name>-accounts` volume only, and no file holding the secret is left behind.
+2. **Make its OAuth client,** when the command asks for one. Use your own browser, not the box's: agents can read the box's screen. Signed in to Google as that account, open the link the command shows, choose or create a project, and create the client with application type **Desktop app** (the link selects it) and **Use this client for an AI-powered agent** selected. Paste its ID and secret at the prompt. The secret shows in the terminal as you paste it; it goes into the `<name>-accounts` volume only, and no file holding it is left in the box's folder. To replace a client pasted wrongly, remove the account and add it again.
 
    A client made this way serves only the account that made it, so each account gets its own. A Desktop client made in a Google Workspace organization with *Audience: Internal* serves that organization's accounts: for the next one, paste its ID and leave the secret empty.
 3. **Approve the account,** once. It must be signed in to Google in the box's browser (Install, step 7). Then
@@ -161,7 +161,7 @@ To add a Google account:
    ./box accounts auth google me@example.com
    ```
 
-   opens Google's approval page in the box's browser. There, choose the account, check the access listed, and choose *Allow*. The link works for ten minutes, and only in the box's browser, because Google sends it back to the box's own `localhost`. An approval given as a different account is not kept.
+   prints a link to Google's approval page. Copy it into the box's browser, in the web desktop. Make sure Google shows that account, switching to it if another is shown, then check the access listed and choose *Allow*. The link works for ten minutes, and only in the box's browser, because Google sends it back to the box's own `localhost`. An approval given as a different account is not kept.
 4. **Connect the agent:** `./box handoff` adds each address to `agent-handoff.md` as an entry for `.mcp.json`, with the same login.
 
 - **What an agent can do** is what Google's servers offer for the access you approved. For Drive that is reading everything the account can, and changing only files made or opened through the server.
@@ -187,7 +187,7 @@ To add a Google account:
 | `./box clean [DAYS]` | Delete agent tool output and files-folder files older than DAYS days (14) |
 | `./box accounts` | The accounts with MCP servers, their addresses, whether each is approved, and its OAuth client |
 | `./box accounts add google EMAIL [SERVICE...]` | Add an account or more of its services; asks for its OAuth client |
-| `./box accounts auth google EMAIL` | Open Google's approval page for that account in the box's browser |
+| `./box accounts auth google EMAIL` | Print the link to Google's approval page for that account, to open in the box's browser |
 | `./box accounts remove google EMAIL` | End the account's sign-in at Google and delete it from the box |
 
 ## Where the secrets are
