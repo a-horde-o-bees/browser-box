@@ -156,9 +156,11 @@ To add a Google account:
 
    - **A client you already have:** paste its ID and the secret you saved. Google shows a client's secret only when it is created, so a client whose secret you did not save cannot be used; make a new one.
    - **A client already installed in this box,** for another account: paste its ID and leave the secret empty. The command lists them.
-   - **A new client:** use your own browser, not the box's: agents can read the box's screen. Signed in to Google as that account, open the [Google OAuth client page](#addresses) link the command shows. Under *Select Project*, pick an existing project or create one, then create the client; the link selects *Desktop app* and the AI-powered agent option. Copy the secret when it is shown.
+   - **A new client:** use your own browser, not the box's: agents can read the box's screen. Sign in to Google as that account; if a page shows another, switch with the picture at the top right.
+     1. **Choose the project** at [`console.cloud.google.com/cloud-resource-manager`](https://console.cloud.google.com/cloud-resource-manager). Use one listed there, or choose *Create project* and give it a name you will recognize: Google's approval page in step 3 shows it. Creating the project on the client page instead names it `personal-mode-app`, with no choice.
+     2. **Create the client** at the [Google OAuth client page](#addresses), the link the command shows. Under *Select Project*, choose that project. Keep *Application type: Desktop app* and *Use this client for an AI-powered agent*, agree to the policy, and create it. Copy its ID and secret.
 
-   Google's approval page in step 3 shows the project's app name, not the box's name, so give a new project a name you will recognize; to change it later, edit the project's *Google Auth Platform → Branding*. To replace a client pasted wrongly, remove the account and add it again.
+   To rename what Google's approval page shows later, edit the project's *Google Auth Platform → Branding*. To replace a client pasted wrongly, remove the account and add it again.
 
    A client made this way serves only the account that made it, so each account gets its own. A Desktop client made in a Google Workspace organization with *Audience: Internal* serves that organization's accounts: for the next one, paste its ID and leave the secret empty.
 3. **Approve the account,** once. It must be signed in to Google in the box's browser (Install, step 7). Then
@@ -168,7 +170,7 @@ To add a Google account:
    ```
 
    prints a link to Google's approval page. Copy it into the box's browser, in the web desktop. Make sure Google shows that account, switching to it if another is shown, then check the access listed and choose *Allow*. The link works for ten minutes, and only in the box's browser, because Google sends it back to the box's own `localhost`. An approval given as a different account is not kept.
-4. **Connect the agent:** `./box handoff` adds each address to `agent-handoff.md` as an entry for `.mcp.json`, with the same login.
+4. **Connect the agent:** `./box handoff` adds each address to `agent-handoff.md` as an entry for `.mcp.json`, with the same login. Add the entries to the agent's repository and start a new session: Claude Code reads `.mcp.json` only when a session starts.
 
 - **What an agent can do** is what Google's servers offer for the access you approved. For Drive that is reading everything the account can, and changing only files made or opened through the server.
 - **Adding a service later:** `./box accounts add google me@example.com gmail`, then approve the account again.
@@ -199,7 +201,8 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | Address | What it is for |
 |---|---|
 | `https://github.com/a-horde-o-bees/browser-box/releases/latest/download/browser-box.tar.gz` | The newest box package |
-| `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true` | Google OAuth client page: make an account's client (Account MCP servers, step 2). Open it signed in as that account. It turns on the Workspace, Workspace MCP and Tasks MCP APIs, selects *Desktop app* and *Use this client for an AI-powered agent*, and asks for a project, existing or new. It makes a new client each time |
+| `https://console.cloud.google.com/cloud-resource-manager` | Your Google Cloud projects: choose one, or create one with a name you pick, before making a client |
+| `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true` | Google OAuth client page: make an account's client (Account MCP servers, step 2), in a project chosen first. Open it signed in as that account. It turns on the Workspace, Workspace MCP and Tasks MCP APIs, selects *Desktop app* and *Use this client for an AI-powered agent*, and asks for a project, existing or new. It makes a new client each time |
 | `https://console.cloud.google.com/auth/clients` | The project's OAuth clients, to delete one |
 | `https://console.cloud.google.com/auth/branding` | The project's app name, which Google's approval page shows |
 | `https://myaccount.google.com/connections` | The apps an account has approved, to end a box's sign-in by hand when `./box accounts remove` says Google did not confirm it |
@@ -286,6 +289,8 @@ Start with `./box status`, then `./box logs`.
 | The agent's browser tools fail to connect | The computer is asleep or off, Docker is not running, or agent access is off (`/box/agent` or `./box agent on`). |
 | A blank window with only a back arrow, after *Add profile* or signing in to Chromium itself | Turn agent access off (and later on) to restart Chromium, then sign in on the website instead (Install, step 7). `./box update` brings the version that turns that option off. |
 | Google asks to verify, or refuses a sign-in | Sign in with agent access off, from the computer's usual network. |
+| An agent session does not show a new account's or service's tools | Claude Code reads `.mcp.json` only when a session starts. Add the entries from `./box handoff` to the agent's `.mcp.json`, then start a new session. In a cloud session, the new session must start from a branch that has them, usually the default branch once merged. |
+| An account's calls answer "The browser box cannot use the google account…" | The account is not approved, its approval ended, or it does not cover that service. Run the `./box accounts auth` command the message names. |
 
 ## Removing a box
 

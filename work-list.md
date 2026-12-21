@@ -2,7 +2,7 @@
 
 Open work on Browser Box, ordered by how much each item could change the project's structure and dependencies. Items leave this file when they are done or dropped.
 
-Last reorganized: 2026-12-19.
+Last reorganized: 2026-12-21.
 
 ## 0. Goal
 
@@ -40,10 +40,6 @@ Finish this first, then check whether it can be built as intended (1a).
 - Running anywhere but a computer at home, such as a cloud server.
 - A promise that MCP clients other than Claude Code work.
 
-**Still open:**
-
-- [x] README's opening and `CLAUDE.md`'s first line reworded to the goal.
-
 **Can it be built as intended? Yes, as far as tested (2026-12-19):**
 
 - [x] Google's MCP servers accept a call made with an account's token: Workspace and personal Gmail both, reads and writes.
@@ -56,7 +52,7 @@ Finish this first, then check whether it can be built as intended (1a).
 
 ### 1a. Account MCP servers: the pass-through
 
-Built on `claude/sweet-mccarthy-169u2n` (2026-12-19), replacing workspace-mcp. Not yet through CI, and not yet run with real accounts in a box. The README's "Account MCP servers" section describes it.
+Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner's nkcc box, with one Workspace account approved for Drive, Docs and Sheets. The README's "Account MCP servers" section describes it.
 
 **As built**
 
@@ -72,8 +68,12 @@ Built on `claude/sweet-mccarthy-169u2n` (2026-12-19), replacing workspace-mcp. N
 **To do**
 
 - [ ] Owner, optional: can local Claude Code do without the pass-through? Its docs support a fixed OAuth client (`claude mcp add --transport http --client-id … --client-secret --callback-port …`) and tell same-address entries apart by name, so two Google accounts probably work. Not confirmed: how sign-ins are keyed, and whether Google's addresses are refused as "Anthropic-hosted". Cloud and `claude -p` sessions cannot sign in at all, so the pass-through stays needed there.
-- [ ] Owner: run it on the test box with a real account. Add, approve, connect Claude Code, read a file, trash a file.
-- [ ] See the approval form in a real Claude Code session, cloud and local, and answer it.
+- [ ] See the approval form in a real Claude Code session, cloud and local, and answer it. The nkcc entries are in that repository's `.mcp.json`; a new session there makes one small edit to its work list.
+- [ ] An address that lists the box's account servers, behind the MCP login, so an agent finds them without reading this repository. Today unknown paths answer 401 like real ones, so they cannot be found by trying.
+- [ ] `./box accounts client google EMAIL`: change an account's OAuth client in place. Today that takes `remove`, which ends the sign-in at Google, then `add`.
+- [ ] Check that Google's approval page shows the name of a project chosen before making the client (the new client steps rely on it), and whether a project made on the client page can be renamed under *Branding*.
+- [ ] Drive's server asks for `drive.readonly` and `drive.file`, so it changes only files it created; Docs and Sheets edit anything the account can. Does Google's Drive server accept the full `drive` scope, and should a box offer it?
+- [ ] Measure what repeating Google's tool lists per account costs: `/context` in a session with two accounts' entries. Claude Code defers MCP tools past a threshold, so expect mostly tool names.
 - [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: leave one account approved for 8 days.
 - [ ] What an agent sees when the daily limit runs out (5,000 requests a day per project per product; a client per account gives each account its own).
 - [ ] Offer Google's reduced address `/mcp/v1self` (fewer tools, fewer approvals) as a per-account choice, or only the full one?
@@ -87,6 +87,13 @@ Built on `claude/sweet-mccarthy-169u2n` (2026-12-19), replacing workspace-mcp. N
 - Approvals use the 2026-07-28 MCP protocol: the client says on every request that it can show forms, gets a form in place of a result, and sends the call again with the answer.
 - Claude Code 2.1.353 does its side of this, tested against a stand-in for Google's server. With no screen to ask on, it answers "cancel".
 - Personal Gmail accounts: reads never ask, private writes mostly do not, sharing and sending ask, trashing always asks.
+
+**Evidence from the nkcc box (2026-12-20)**
+
+- Through the box, over plain HTTP: Drive listed both shared drives and read a file's details; Docs read a whole document; Sheets started and listed its tools.
+- A Docs replace-text call that matched nothing came back asking for approval, which only an MCP client can show. So edits need the entries in `.mcp.json`, not direct calls.
+- A session loads `.mcp.json` only when it starts, so the first session could not use the servers it had just added. The README, the handoff and `./box accounts add` now say so.
+- Google's client page, with *Create a new project*, names the project `personal-mode-app` and gives no choice; the owner's earlier client ended up in a project named for a test. The client steps now start at the project list.
 
 **Prior art (searched 2026-12-19): keep our own forwarder**
 
@@ -133,8 +140,9 @@ Decided: the browser only. Hold `/mcp` per MCP session, with "in use since…" f
 
 ## Owner's to-do (home computer)
 
-- [ ] Update the main box: `./box update` in `~/browser-box`.
-- [ ] Finish the test box in `~/browserbox-test`: `git fetch origin && git checkout main && git pull`, then `./box setup`. On 2026-12-19 its address still answered 502. Done when `./box status` shows the public address as `401 (up)`.
+- [ ] Update each box once this lands: `./box update` in its folder.
+- [ ] Move the nkcc account to a client in a project with a recognizable name, if wanted: `./box accounts remove google EMAIL`, `./box accounts add google EMAIL`, paste the new client, `./box accounts auth google EMAIL`.
+- [ ] Finish the test box in `~/browserbox-test`: `git fetch origin && git checkout main && git pull`, then `./box setup`. Its address still answered 502 on 2026-12-21. Done when `./box status` shows the public address as `401 (up)`.
 
 ## Decided
 
@@ -143,3 +151,4 @@ Decided: the browser only. Hold `/mcp` per MCP session, with "in use since…" f
 - Google accounts in the browser are managed in the web desktop, not by `./box`.
 - Cloudflare Access emails are managed in the Cloudflare dashboard.
 - No hardware encoding on this host (Docker on WSL2).
+- One MCP server entry per account and service, not one shared entry with an account parameter. Claude Code's permission rules match tool names, not arguments, so only separate entries let a repository allow, ask for, or leave out one account; the account also shows in every tool name. A parameter would mean rewriting Google's tool lists, which the pass-through does not do.
