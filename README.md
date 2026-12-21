@@ -152,7 +152,13 @@ To add a Google account:
    ```
 
    That gives it Drive, Docs, and Sheets. To choose, name the services: any of `drive docs sheets slides gmail calendar tasks`. The first account restarts the browser once, which reopens its tabs.
-2. **Make its OAuth client,** when the command asks for one. Use your own browser, not the box's: agents can read the box's screen. Signed in to Google as that account, open the link the command shows, choose or create a project, and create the client with application type **Desktop app** (the link selects it) and **Use this client for an AI-powered agent** selected. Paste its ID and secret at the prompt. The secret shows in the terminal as you paste it; it goes into the `<name>-accounts` volume only, and no file holding it is left in the box's folder. To replace a client pasted wrongly, remove the account and add it again.
+2. **Give it an OAuth client,** when the command asks for one: a *Desktop app* client marked **Use this client for an AI-powered agent**. Paste its ID and secret at the prompt. The secret shows in the terminal as you paste it; it goes into the `<name>-accounts` volume only, and no file holding it is left in the box's folder.
+
+   - **A client you already have:** paste its ID and the secret you saved. Google shows a client's secret only when it is created, so a client whose secret you did not save cannot be used; make a new one.
+   - **A client already installed in this box,** for another account: paste its ID and leave the secret empty. The command lists them.
+   - **A new client:** use your own browser, not the box's: agents can read the box's screen. Signed in to Google as that account, open the [Google OAuth client page](#addresses) link the command shows. Under *Select Project*, pick an existing project or create one, then create the client; the link selects *Desktop app* and the AI-powered agent option. Copy the secret when it is shown.
+
+   Google's approval page in step 3 shows the project's app name, not the box's name, so give a new project a name you will recognize; to change it later, edit the project's *Google Auth Platform → Branding*. To replace a client pasted wrongly, remove the account and add it again.
 
    A client made this way serves only the account that made it, so each account gets its own. A Desktop client made in a Google Workspace organization with *Audience: Internal* serves that organization's accounts: for the next one, paste its ID and leave the secret empty.
 3. **Approve the account,** once. It must be signed in to Google in the box's browser (Install, step 7). Then
@@ -166,10 +172,58 @@ To add a Google account:
 
 - **What an agent can do** is what Google's servers offer for the access you approved. For Drive that is reading everything the account can, and changing only files made or opened through the server.
 - **Adding a service later:** `./box accounts add google me@example.com gmail`, then approve the account again.
-- **Removing an account:** `./box accounts remove google me@example.com` ends its sign-in at Google and deletes it from the box, with its OAuth client if no other account uses it. To delete the client at Google too, use Google Cloud console, *Google Auth Platform → Clients*.
+- **Removing an account:** `./box accounts remove google me@example.com` ends its sign-in at Google and deletes it from the box, with its OAuth client if no other account uses it. To delete the client at Google too, use Google Cloud console, *Google Auth Platform → Clients* (`https://console.cloud.google.com/auth/clients`).
 - **"The browser box cannot use the google account…"** from a call means the approval was never given, ended, or does not cover that service: run the `./box accounts auth` command the message names.
 - **Limits:** Google allows 5,000 requests a day for each project and service at no charge, and refuses calls past that until the next day.
 - **Boxes that had the earlier Google Workspace server** (`./box gws`): it is gone. `./box update` clears its settings; add each account again as above, then delete its volume with `docker volume rm <name>-gws`.
+
+## Addresses
+
+Every address the box or this README sends you to. `<address>` is the box's public address, such as `browserbox-mybox.example.com`; `<port>` is its local port, `8080` unless setup chose another.
+
+**The box's own**
+
+| Address | Login | What it is |
+|---|---|---|
+| `http://localhost:<port>` | Desktop | The web desktop, from the box's computer |
+| `https://<address>` | Desktop | The web desktop, from anywhere |
+| `https://<address>/box/agent` | Desktop | Agent access on and off |
+| `https://<address>/mcp` | MCP | Playwright MCP, the browser |
+| `https://<address>/box/mcp` | MCP | The `hand_to_person` tool |
+| `https://<address>/box/files` | MCP | The files folder |
+| `https://<address>/box/boot-log` | MCP | One line per start |
+| `https://<address>/accounts/<provider>/<account>/<service>` | MCP | An account's MCP server, such as `/accounts/google/me@example.com/drive` |
+
+**Elsewhere, the same every time**
+
+| Address | What it is for |
+|---|---|
+| `https://github.com/a-horde-o-bees/browser-box/releases/latest/download/browser-box.tar.gz` | The newest box package |
+| `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true` | Google OAuth client page: make an account's client (Account MCP servers, step 2). Open it signed in as that account. It turns on the Workspace, Workspace MCP and Tasks MCP APIs, selects *Desktop app* and *Use this client for an AI-powered agent*, and asks for a project, existing or new. It makes a new client each time |
+| `https://console.cloud.google.com/auth/clients` | The project's OAuth clients, to delete one |
+| `https://console.cloud.google.com/auth/branding` | The project's app name, which Google's approval page shows |
+| `https://myaccount.google.com/connections` | The apps an account has approved, to end a box's sign-in by hand when `./box accounts remove` says Google did not confirm it |
+
+**Made fresh each time,** so only the command can give a working one. These show their shape:
+
+- **Cloudflare sign-in,** from `./box setup` and `./box new-tunnel`:
+
+  ```
+  https://dash.cloudflare.com/argotunnel?aud=&callback=https%3A%2F%2Flogin.cloudflareaccess.org%2F<one-time-token>
+  ```
+
+- **Google approval page,** from `./box accounts auth google <account>`. Good for ten minutes:
+
+  ```
+  https://accounts.google.com/o/oauth2/v2/auth?client_id=<client-id>.apps.googleusercontent.com&redirect_uri=http%3A%2F%2F127.0.0.1%3A8701%2Foauth%2Fcallback&response_type=code&scope=<scopes>&state=<one-time-state>&code_challenge=<pkce-challenge>&code_challenge_method=S256&access_type=offline&prompt=consent&login_hint=<account>
+  ```
+
+  `<scopes>` is `openid email` and each chosen service's `https://www.googleapis.com/auth/...` scopes, joined by `+`. `<one-time-state>` and `<pkce-challenge>` match a record the accounts container keeps for ten minutes, which is why a link cannot be written by hand.
+- **Google's redirect back,** after *Allow*. Only the box's browser can reach it:
+
+  ```
+  http://127.0.0.1:8701/oauth/callback?state=<one-time-state>&code=<one-time-code>&scope=<scopes>
+  ```
 
 ## Commands
 
