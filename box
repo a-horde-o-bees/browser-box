@@ -6,22 +6,21 @@
 #   ./box up | down               start | stop (the browser profile is kept)
 #   ./box status                  containers, local and public checks, last boot
 #   ./box agent on|off            agent access (off while signing in to Google)
-#   ./box new-secrets [desktop|mcp]
+#   ./box new-secret desktop|mcp
 #                                 replace a lost or leaked desktop or MCP
-#                                 login (both if neither is named)
+#                                 login (name which one)
 #   ./box new-tunnel              replace the tunnel, same address
-#   ./box handoff                 write agent-handoff.md, for an agent to use the box
 #   ./box update [FILE]           get the latest recipe (git pull, a download,
 #                                 or a browser-box.tar.gz you give it), rebuild
 #   ./box logs                    follow the box's logs
 #   ./box clean [DAYS]            delete agent tool output and files-folder
 #                                 files (downloads) older than DAYS days (14)
-#   ./box accounts [add PROVIDER ACCOUNT [SERVICE...] | auth PROVIDER ACCOUNT
-#                   | remove PROVIDER ACCOUNT]
+#   ./box account [list | add PROVIDER ACCOUNT
+#                   | auth PROVIDER ACCOUNT [SERVICE...|all] | remove PROVIDER ACCOUNT]
 #                                 accounts whose own MCP servers agents reach
 #                                 through the box (provider: google): list
-#                                 them, add one, approve it in the box, remove
-#                                 one and revoke its sign-in
+#                                 them, add one, choose its services and
+#                                 approve them, remove one and revoke its sign-in
 #
 # Needs Docker with Compose v2. Runs on macOS, Linux, and Windows under WSL.
 # Safe to run again: every step skips what is already done.
@@ -85,7 +84,7 @@ update_profiles() {
   env_set COMPOSE_PROFILES "$(IFS=,; printf '%s' "${p[*]:-}")"
 }
 
-# The accounts volume; empty until ./box accounts add. Made here too so
+# The accounts volume; empty until ./box account add. Made here too so
 # that boxes set up before it existed can start.
 ensure_accounts_volume() {
   docker volume inspect "$(name)-accounts" >/dev/null 2>&1 || docker volume create "$(name)-accounts" >/dev/null
@@ -99,7 +98,7 @@ retire_gws() {
   [ -n "$(env_get BOX_GWS_ACCOUNTS)" ] || grep -q '^COMPOSE_PROFILES=.*gws' "${ENV_FILE}" 2>/dev/null || return 0
   say "Google Workspace has moved"
   info "The Google Workspace server is replaced by a pass-through to Google's own"
-  info "MCP servers. Add each account again: ./box accounts add google EMAIL"
+  info "MCP servers. Add each account again: ./box account add google EMAIL, then ./box account auth google EMAIL"
   info "The old server's volume is no longer used: docker volume rm $(name)-gws"
   env_set BOX_GWS_ACCOUNTS ""
   update_profiles
@@ -153,10 +152,12 @@ box_up() {
     env_set BOX_LOCAL_PORT "${port}"
     if [ "${port}" != "${first}" ]; then
       info "Port ${first} is in use on this computer, so this box now opens at http://localhost:${port}"
-      case "$(env_get BOX_HOSTNAME)" in
-        none|"") if [ -f "${DIR}/agent-handoff.md" ]; then write_handoff; info "agent-handoff.md has the new address."; fi ;;
-      esac
     fi
+  fi
+  # Agents now learn the box's setup from its box_status tool.
+  if [ -f "${DIR}/agent-handoff.md" ]; then
+    rm -f "${DIR}/agent-handoff.md"
+    info "Removed agent-handoff.md: agents now get the box's setup from its box_status tool."
   fi
   compose up -d
 }
@@ -343,7 +344,7 @@ show_logins() {
   local entry label user value answer file dir here host port
   [ "${#NEW_LOGINS[@]}" -gt 0 ] || return 0
   if ! interactive; then
-    info "New login made but not shown (no terminal). Run ./box new-secrets in a terminal to get one you can use."
+    info "New login made but not shown (no terminal). Run ./box new-secret desktop or ./box new-secret mcp in a terminal to get one you can use."
     return 0
   fi
   printf '\n    Save these in your password manager. They are shown only now: this\n'
@@ -400,9 +401,9 @@ show_logins() {
 setup_secrets() {
   say "Logins"
   if [ -z "$(env_get BOX_GUI_HASH)" ]; then new_secret desktop
-  else info "Desktop login: kept (lost it? ./box new-secrets desktop)"; fi
+  else info "Desktop login: kept (lost it? ./box new-secret desktop)"; fi
   if [ -z "$(env_get BOX_MCP_HASH)" ]; then new_secret mcp
-  else info "MCP login: kept (lost it? ./box new-secrets mcp)"; fi
+  else info "MCP login: kept (lost it? ./box new-secret mcp)"; fi
   show_logins
 }
 
@@ -512,145 +513,34 @@ summary() {
   if [ "${host}" != none ]; then info "Anywhere:                ${base}"; fi
   info "Desktop username:        $(env_get BOX_GUI_USER)"
   info "Agent access switch:     ${base}/box/agent"
-  printf '\n    To connect an agent (Claude Code or another): give it agent-handoff.md\n'
-  printf '    from this folder, by pasting it into a session or attaching it. It\n'
-  printf '    explains the box, its two MCP servers, the rules, and how to get the\n'
-  printf '    MCP login (username mcp) without it appearing in a chat.\n'
-  printf '    ./box handoff writes it again.\n'
-  if grep -qi microsoft /proc/version 2>/dev/null; then
-    printf '    To open the folder in Windows, run: explorer.exe .\n'
-  fi
+  connect_info
 }
 
-# The handoff's section on account MCP servers; nothing without accounts.
-# shellcheck disable=SC2016  # the backticks are Markdown
-handoff_accounts() {
-  local base="$1" provider account services service
-  [ -n "$(accounts_list)" ] || return 0
-  printf '## Account MCP servers\n\n'
-  printf 'The box also passes calls through to the MCP servers of the accounts below, run by each provider itself, with the same MCP login. The tools, replies, and approval requests are the provider'"'"'s own. Add each to `.mcp.json` beside the other two:\n\n'
-  while read -r provider account services; do
-    for service in ${services//+/ }; do
-      printf -- '- `"%s-%s": { "type": "http", "url": "%s/accounts/%s/%s/%s" }`\n' \
-        "${service}" "$(printf '%s' "${account}" | tr -c 'a-z0-9' '-')" "${base}" "${provider}" "${account}" "${service}"
-    done
-  done < <(accounts_list)
-  printf '\n'
-  printf -- '- Each address acts as one account at one service. Use the one for the account the task is about.\n'
-  printf -- '- The accounts'"'"' sign-ins stay on the box'"'"'s computer and renew themselves: no session signs in, and no token reaches you.\n'
-  printf -- '- When a provider asks for approval of an action, such as sharing or trashing a file, the request reaches you as it would from the provider directly. Handle it as you normally would: answer it yourself where that is yours to decide, or ask the person you are working for.\n'
-  printf -- '- If a call answers that the box cannot use an account, its owner has not approved it yet, or the approval ended. Tell the owner the command the message names.\n'
-  printf -- '- Claude Code reads `.mcp.json` only when a session starts. An account or service added later needs its entry in `.mcp.json`, then a new session; in a cloud session, the new session must start from a branch that has the entry, usually the default branch once merged. Until then you can call the address directly over HTTP (POST JSON-RPC, with the same login) to read, but an action that needs approval needs an MCP client.\n'
-}
-
-# Writes agent-handoff.md: everything an agent that has never heard of a
-# browser box needs to connect to this one and use it well. It holds no
-# password, so it can be pasted into a session or saved in a repository.
-write_handoff() {
-  local port host base reach login accounts
-  port="$(env_get BOX_LOCAL_PORT)"; port="${port:-8080}"
+# How to connect an agent: the two .mcp.json entries and where the MCP login
+# goes. Once connected, the box's browser-box-person server gives the agent
+# the rules, and its box_status tool the account servers to add.
+# shellcheck disable=SC2016  # ${BROWSER_BOX_AUTH} is for the agent's .mcp.json, not this shell
+connect_info() {
+  local host base
   host="$(env_get BOX_HOSTNAME)"
+  base="$(accounts_base)"
+  printf '\n    To connect an agent, in the repository it works in:\n'
+  printf '      1. Add to .mcp.json, under "mcpServers":\n'
+  printf '           "browser-box": { "type": "http", "url": "%s/mcp" },\n' "${base}"
+  printf '           "browser-box-person": { "type": "http", "url": "%s/box/mcp" }\n' "${base}"
   if [ "${host}" = none ] || [ -z "${host}" ]; then
-    base="http://localhost:${port}"
-    reach="It is set up for this computer only, so only an agent running on the box's own computer can reach it."
-    login="- **An agent on the box's computer:** the MCP client sends the header \`Authorization: Basic <base64 of mcp:PASSWORD>\`. Keep that value in an environment variable such as \`BROWSER_BOX_AUTH\`, set outside the repository, and have the MCP configuration refer to it."
+    printf '      2. Give it the MCP login, never in a chat: each entry gets\n'
+    printf '         "headers": { "Authorization": "Basic ${BROWSER_BOX_AUTH}" }, with\n'
+    printf '         base64 of mcp:PASSWORD in that variable, set outside the repository.\n'
   else
-    base="https://${host}"
-    reach="It is reached through a Cloudflare Tunnel at ${base}, from anywhere, while that computer is on."
-    login="- **Claude Code on the web (claude.ai/code):** ask the owner to save the password as the environment's network secret for host \`${host}\`, with Basic authentication and username \`mcp\` (the \`request_credential\` tool shows them a secure form for it). The environment's proxy then adds the login to every request to that host, so the MCP configuration needs no header.
-- **Any other agent or MCP client:** it sends the header \`Authorization: Basic <base64 of mcp:PASSWORD>\`. Keep that value in an environment variable such as \`BROWSER_BOX_AUTH\`, set outside the repository, and have the MCP configuration refer to it."
+    printf '      2. Give it the MCP login, never in a chat. Claude Code on the web: save\n'
+    printf '         it as the environment'"'"'s network secret for %s, Basic,\n' "${host}"
+    printf '         username mcp (Claude offers a secure form). Other clients: each entry\n'
+    printf '         gets "headers": { "Authorization": "Basic ${BROWSER_BOX_AUTH}" },\n'
+    printf '         with base64 of mcp:PASSWORD in that variable, outside the repository.\n'
   fi
-  sed -e "s|@NAME@|$(name)|g" -e "s|@BASE@|${base}|g" > "${DIR}/agent-handoff.md" <<'EOF'
-# Browser box "@NAME@": what it is and how to use it
-
-The owner of this browser box is handing it to you, an AI agent. This file explains what it is, how to connect, and the rules for using it. It holds no password.
-
-## What a browser box is
-
-A Chromium browser that runs in Docker on its owner's computer at home and stays signed in to their real accounts, such as Google. People use the same browser through a web desktop at the box's address; agents drive it through two MCP servers. Websites see an ordinary browser on the owner's home internet connection, so sign-ins last and "new device" checks stay rare.
-
-@REACH@ When the computer is off or asleep, connections fail; nothing else is wrong.
-
-## Connecting
-
-| What | Where |
-|---|---|
-| Browser tools (Playwright MCP): open pages, click, type, read, screenshots | `@BASE@/mcp` |
-| `hand_to_person` tool, and the box's rules as server instructions | `@BASE@/box/mcp` |
-| Boot log: one line per start, with the outgoing address and browser version | `@BASE@/box/boot-log` |
-| Files: move files between you and the folder the browser downloads to and uploads from (see Files below) | `@BASE@/box/files` |
-
-Both MCP servers use streamable HTTP (MCP type `http`). All four paths take the box's **MCP login**: HTTP Basic, username `mcp`. The owner keeps the password in their password manager.
-
-Never ask for the password in a chat, and never write it into a file in a repository.
-
-@LOGIN@
-
-With an environment variable, the agent can read the password, so a web page that tricks the agent could try to get it out; a leaked password would let someone use the box after the session ends. To limit that:
-
-- Use the agent's own secret store if it has one. Otherwise have the variable filled from the owner's password manager when the agent starts (for example 1Password's `op run`), not saved in a file.
-- The owner can leave agent access off at `@BASE@/box/agent` while no agent needs the box; a leaked password then reaches nothing.
-- If a leak is suspected, the owner runs `./box new-secrets mcp`, which replaces the password at once.
-
-For Claude Code, the repository's `.mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "browser-box": { "type": "http", "url": "@BASE@/mcp" },
-    "browser-box-person": { "type": "http", "url": "@BASE@/box/mcp" }
-  }
-}
-```
-
-- With the login in an environment variable instead of a network secret, add `"headers": { "Authorization": "Basic ${BROWSER_BOX_AUTH}" }` to each server.
-- If the repository is public, keep the address out of it as well: write the URLs as `${BROWSER_BOX_URL}/mcp` and `${BROWSER_BOX_URL}/box/mcp`, and set `BROWSER_BOX_URL=@BASE@` in the environment's variables.
-- Other agents: the same two URLs, and the same header where needed, in that agent's MCP settings.
-
-To check the login, request `@BASE@/box/boot-log`: 200 with the login, 401 without it. A connection error, or a Cloudflare error page such as 530, means the box's computer is off or asleep.
-
-## Rules
-
-The box also sends these as the instructions of its `browser-box-person` server.
-
-- Act only in tabs you opened, unless asked to use an existing one; reading open tabs is fine.
-- Never sign out, change passwords or security settings, or read passwords out of a password manager.
-- Fill in forms, but stop before submitting a payment, signature, or attestation: a person does that step.
-- When a site shows a CAPTCHA, a sign-in, a "verify it's you" check, or anything else only the account owner should do, do not try to get past it. Call `hand_to_person`, give the person the link it returns, and wait until they say they are done.
-- Never ask anyone for a password in the chat.
-
-## Files
-
-The browser saves downloads to `/config/box/mcp-output/files`, and the Playwright tools' `browser_file_upload` takes files only from inside `/config/box/mcp-output`, so a file there can be uploaded to a website straight away. `@BASE@/box/files` moves files between you and that folder, with the MCP login:
-
-| Request | What it does |
-|---|---|
-| `GET /box/files` | Lists the folder as JSON: each file's name, size, date, and the `path` to give `browser_file_upload` |
-| `GET /box/files/NAME` | Downloads one file |
-| `PUT /box/files/NAME` | Uploads one file, up to 100 MB, replacing any of the same name |
-| `DELETE /box/files/NAME` | Deletes one file |
-
-Write NAME URL-encoded (a space as `%20`), with no slashes. For example: `curl --upload-file report.pdf @BASE@/box/files/report.pdf`, adding the login if nothing adds it for you. Delete what you put there once it has been used.
-
-The box deletes the Playwright tools' own output (page snapshots, screenshots, console logs) after 14 days, unless the owner sets another number. Files in the files folder stay until someone deletes them or the owner runs `./box clean`.
-
-@ACCOUNTS@
-## When the owner turns access off
-
-The owner can switch agent access off at `@BASE@/box/agent`, usually while signing in to Google, which refuses browsers open to automation. While it is off, `/mcp` answers 502, `/box/files` and `/accounts/` answer 503, and `hand_to_person` cannot reach the browser. Do not work around it: tell the owner, and wait for them to switch it back on.
-
-## Keeping this
-
-Save what future sessions need: a short note in the repository's CLAUDE.md or AGENTS.md (what the box is, the two servers, where the login lives, the rules), or this whole file, for example as `docs/browser-box.md`. Leave the address out if the repository is public.
-EOF
-  accounts="$(handoff_accounts "${base}")"
-  # The multi-line values go in with awk, which keeps their text as is.
-  awk -v reach="${reach}" -v login="${login}" -v accounts="${accounts}" '
-    { gsub(/@REACH@/, reach) }
-    $0 == "@LOGIN@" { print login; next }
-    $0 == "@ACCOUNTS@" { if (accounts != "") print accounts "\n"; next }
-    { print }' "${DIR}/agent-handoff.md" > "${DIR}/agent-handoff.md.tmp"
-  mv "${DIR}/agent-handoff.md.tmp" "${DIR}/agent-handoff.md"
+  printf '      3. Start a new session. The box tells it the rules, and its box_status\n'
+  printf '         tool lists the account servers to add.\n'
 }
 
 cmd_setup() {
@@ -664,23 +554,21 @@ cmd_setup() {
   setup_secrets
   setup_tunnel
   start_box
-  write_handoff
   summary
 }
 
-cmd_new_secrets() {
-  local which="${1:-both}"
+cmd_new_secret() {
+  local which="${1:-}"
   need_env; need_docker; need_image
   case "${which}" in
     desktop|mcp) new_secret "${which}" ;;
-    both) new_secret desktop; new_secret mcp ;;
-    *) die "Usage: ./box new-secrets [desktop|mcp]" ;;
+    *) die "Usage: ./box new-secret desktop|mcp (the desktop login, for people, or the MCP login, for agents)" ;;
   esac
   show_logins
   compose up -d --force-recreate browser
   wait_for_local || die "The box did not come back up. See ./box logs"
   info "The old login no longer works. The browser and its sign-ins are unchanged."
-  if [ "${which}" != desktop ]; then
+  if [ "${which}" = mcp ]; then
     info "Give the agent the new MCP login where it keeps it (for Claude Code on the web, the environment's network secret)."
   fi
 }
@@ -735,6 +623,7 @@ cmd_status() {
   fi
   printf '\nLast boot:\n'
   compose exec -T browser tail -1 /config/box/boot-log.txt 2>/dev/null || echo "(not running)"
+  connect_info
 }
 
 cmd_agent() {
@@ -773,14 +662,27 @@ cmd_clean() {
 # The accounts container forwards agents' calls at
 # /accounts/<provider>/<account>/<service> to that service's own MCP server
 # with the account's token. BOX_ACCOUNTS lists the accounts and their
-# services. Each account's sign-in (a refresh token) is kept in the
+# services ("-" until chosen). Each account's sign-in (a refresh token) is kept in the
 # <name>-accounts volume, beside its OAuth client, never in this folder.
 # The owner approves each account once, in the box's own browser, where the
 # provider's redirect back reaches the container.
 
 ACCOUNT_PROVIDERS="google"
-GOOGLE_SERVICES="drive docs sheets slides gmail calendar tasks"
-GOOGLE_DEFAULT_SERVICES="drive docs sheets"
+GOOGLE_SERVICES="drive docs sheets slides gmail calendar tasks chat people"
+# What each service's MCP server works with, for choosing at ./box account auth.
+google_service_about() {
+  case "$1" in
+    drive)    echo "Drive: find, read, create and share files" ;;
+    docs)     echo "Docs: read and edit documents" ;;
+    sheets)   echo "Sheets: read and edit spreadsheets" ;;
+    slides)   echo "Slides: read and edit presentations" ;;
+    gmail)    echo "Gmail: read, label, draft and send mail" ;;
+    calendar) echo "Calendar: read and change events" ;;
+    tasks)    echo "Tasks: read and change task lists" ;;
+    chat)     echo "Chat: read and send messages, manage spaces" ;;
+    people)   echo "People: read contacts and the organization's directory" ;;
+  esac
+}
 
 # The accounts, one "provider account service+service" per line, in the
 # order of BOX_ACCOUNTS.
@@ -795,6 +697,8 @@ accounts_list() {
   return 0
 }
 
+# An account's services as "drive+docs", "-" while none are chosen, or
+# nothing for an account the box does not have.
 accounts_services() { accounts_list | awk -v p="$1" -v a="$2" '$1==p && $2==a { print $3 }'; }
 
 accounts_save() {
@@ -823,11 +727,13 @@ accounts_show() {
   while read -r provider account services state client; do
     case "${state}" in
       approved)      state="approved" ;;
-      approve-again) state="approve again for the services added: ./box accounts auth ${provider} ${account}" ;;
-      not-approved)  state="not approved yet: ./box accounts auth ${provider} ${account}" ;;
-      *)             state="no OAuth client yet: ./box accounts add ${provider} ${account}" ;;
+      approve-again) state="approve again for the services chosen: ./box account auth ${provider} ${account}" ;;
+      not-approved)  state="not approved yet: ./box account auth ${provider} ${account}" ;;
+      no-services)   state="no services chosen yet: ./box account auth ${provider} ${account}" ;;
+      *)             state="no OAuth client yet: ./box account add ${provider} ${account}" ;;
     esac
     printf '  %s account %s: %s\n' "${provider}" "${account}" "${state}"
+    [ "${services}" != - ] || services=""
     for service in ${services//+/ }; do
       printf '    %s/accounts/%s/%s/%s\n' "$(accounts_base)" "${provider}" "${account}" "${service}"
     done
@@ -838,8 +744,10 @@ accounts_show() {
 box_running() { [ -n "$(compose ps -q browser 2>/dev/null)" ]; }
 
 accounts_usage() {
-  die "Usage: ./box accounts [list | add PROVIDER ACCOUNT [SERVICE...] | auth PROVIDER ACCOUNT | remove PROVIDER ACCOUNT]
-Providers: ${ACCOUNT_PROVIDERS}. Google's services: ${GOOGLE_SERVICES} (default: ${GOOGLE_DEFAULT_SERVICES})."
+  die "Usage: ./box account [list | add PROVIDER ACCOUNT | auth PROVIDER ACCOUNT [SERVICE...|all] | remove PROVIDER ACCOUNT]
+Providers: ${ACCOUNT_PROVIDERS}. Google's services: ${GOOGLE_SERVICES}.
+add sets up the account and its OAuth client. auth chooses its services (it asks, at a
+terminal) and gives the approval link; run it again to change them."
 }
 
 # Checks the provider and account named on the command line and prints the
@@ -853,6 +761,15 @@ accounts_args() {
   printf '%s' "${account}"
 }
 
+# The Google Cloud project name suggested for an account:
+# browserbox-<box>-<the part of the address before the @>, in the letters,
+# digits and hyphens Google allows, at most its 30 characters.
+accounts_project_name() {
+  local local_part
+  local_part="$(printf '%s' "${1%%@*}" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-')"
+  printf 'browserbox-%s-%s' "$(name)" "${local_part}" | cut -c1-30 | sed 's/-*$//'
+}
+
 # Installs the account's OAuth client (a Google Cloud "Desktop app" client
 # marked for use by an AI-powered agent) in the accounts volume. It asks for
 # the client ID and secret, pasted from Google's dialog in a terminal on
@@ -861,38 +778,29 @@ accounts_args() {
 # could read it, and no copy is left in a file. The secret goes to the
 # volume on the container's input, never on a command line.
 accounts_client() {
-  local provider="$1" account="$2" id secret existing
-  existing="$(accounts_run clients 2>/dev/null || true)"
+  local provider="$1" account="$2" id secret project client
+  project="$(accounts_project_name "${account}")"
+  client="browserbox-$(name)"
   if [ -t 0 ]; then
     say "Google OAuth client for ${account}"
-    info "Each account needs an OAuth client that Google lets it use: a \"Desktop"
-    info "app\" client marked for use by an AI-powered agent. Paste its ID and"
-    info "secret here. The secret shows as you paste it, so you can see it"
-    info "arrived; it is kept only in the $(name)-accounts volume."
-    info ""
-    info "If you have such a client and its secret, paste them now. Google shows a"
-    info "client's secret only when it is created, so with no saved secret, make a"
-    info "new client. Use your own browser (not the box's: agents can read the box's"
-    info "screen and its downloads), signed in to Google as ${account}; if a page"
-    info "shows another account, switch with the picture at the top right."
-    info "  1. Choose the project, at"
-    info "       https://console.cloud.google.com/cloud-resource-manager"
-    info "     Use one listed there, or choose Create project and give it a name you"
-    info "     will recognize: Google's approval page shows it. (Creating the project"
-    info "     on the client page in step 2 names it personal-mode-app, with no"
-    info "     choice.)"
+    info "Each account gets its own Google Cloud project and OAuth client, so it"
+    info "has its own daily limit and its own name on Google's approval page. Make"
+    info "them in your own browser (not the box's: agents can read the box's screen"
+    info "and its downloads), signed in to Google as ${account}; if a page shows"
+    info "another account, switch with the picture at the top right."
+    info "  1. Create the project, at"
+    info "       https://console.cloud.google.com/projectcreate"
+    info "     Project name: ${project}"
+    info "     Leave Organization and Location as Google fills them in: your Google"
+    info "     Workspace organization, or No organization for a Gmail account."
     info "  2. Create the client, at"
     info "       https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true"
-    info "     Under Select Project, choose that project. Keep Application type"
-    info "     \"Desktop app\" and \"Use this client for an AI-powered agent\", agree to"
-    info "     the policy, and create it. Copy its ID and secret."
-    if [ -n "${existing}" ]; then
-      info ""
-      info "Or use a client already installed in this box: paste its ID and leave the"
-      info "secret empty. (One made in a Google Workspace organization with Audience:"
-      info "Internal serves all of that organization's accounts.)"
-      printf '%s\n' "${existing}" | sed 's/^/      /'
-    fi
+    info "     Select Project: ${project}. Application type: Desktop app."
+    info "     Name: ${client}. Keep \"Use this client for an AI-powered agent\","
+    info "     agree to the policy, and create it."
+    info "  3. Paste its ID and secret here. Google shows the secret only now. It"
+    info "     shows here as you paste it, so you can see it arrived, and is kept"
+    info "     only in the $(name)-accounts volume."
     read -r -p "  Client ID: " id
     read -r -p "  Client secret: " secret
   else
@@ -902,60 +810,46 @@ accounts_client() {
   id="$(printf '%s' "${id}" | tr -d '[:space:]')"
   secret="$(printf '%s' "${secret}" | tr -d '[:space:]')"
   [ -n "${id}" ] || return 1
-  if [ -z "${secret}" ]; then
-    accounts_run client-use "${provider}" "${account}" "${id}" >/dev/null \
-      || die "That client is not installed, so a secret is needed too. Nothing was changed."
-  else
-    printf '%s\n%s\n' "${id}" "${secret}" | accounts_run_in client-set "${provider}" "${account}" >/dev/null \
-      || die "The OAuth client was not installed."
-  fi
+  [ -n "${secret}" ] || die "A client secret is needed too. Nothing was changed."
+  printf '%s\n%s\n' "${id}" "${secret}" | accounts_run_in client-set "${provider}" "${account}" >/dev/null \
+    || die "The OAuth client was not installed."
   secret=""
   info "OAuth client ${id} is set for ${account}, in the $(name)-accounts volume."
 }
 
 accounts_add() {
-  local provider="${1:-}" account services service rest have
+  local provider="${1:-}" account rest have
   account="$(accounts_args "$@")"
   shift 2
+  [ "$#" = 0 ] || die "add takes no services. Choose them when approving: ./box account auth ${provider} ${account}"
   have="$(accounts_services "${provider}" "${account}")"
-  if [ "$#" = 0 ] && [ -z "${have}" ]; then
-    # shellcheck disable=SC2086  # a list of words
-    set -- ${GOOGLE_DEFAULT_SERVICES}
-  fi
-  services="${have}"
-  for service in "$@"; do
-    case " ${GOOGLE_SERVICES} " in *" ${service} "*) ;; *) die "Google has no \"${service}\" server here. Services: ${GOOGLE_SERVICES}" ;; esac
-    case "+${services}+" in *"+${service}+"*) ;; *) services="${services:+${services}+}${service}" ;; esac
-  done
   need_image
   ensure_accounts_volume
 
-  say "${provider} account ${account}: ${services//+/, }"
-  rest="$(accounts_list | awk -v p="${provider}" -v a="${account}" '!($1==p && $2==a)')"
-  accounts_save "$(printf '%s\n%s %s %s\n' "${rest}" "${provider}" "${account}" "${services}")"
+  say "${provider} account ${account}"
+  if [ -z "${have}" ]; then
+    rest="$(accounts_list | awk -v p="${provider}" -v a="${account}" '!($1==p && $2==a)')"
+    accounts_save "$(printf '%s\n%s %s -\n' "${rest}" "${provider}" "${account}")"
+  fi
   compose --profile accounts build accounts
   if accounts_run status | awk -v p="${provider}" -v a="${account}" '$1==p && $2==a && $4=="no-client" { found=1 } END { exit !found }'; then
     accounts_client "${provider}" "${account}" \
-      || info "No OAuth client yet. Run this again at a terminal to paste one: ./box accounts add ${provider} ${account}"
+      || info "No OAuth client yet. Run this again at a terminal to paste one: ./box account add ${provider} ${account}"
+  else
+    info "${account} already has an OAuth client."
   fi
   # The browser container picks up the route if this is the first account
   # (Chromium restarts and reopens its tabs); the accounts container, the
   # account list.
   box_up
   wait_for_local || die "The box did not come back up. See ./box logs"
-  for service in ${services//+/ }; do
-    info "$(accounts_base)/accounts/${provider}/${account}/${service}"
-  done
-  info "Next, approve its access once, in the box: ./box accounts auth ${provider} ${account}"
-  info "Then ./box handoff writes the addresses into agent-handoff.md. Add them to"
-  info "the agent's .mcp.json and start a new session: a session loads .mcp.json"
-  info "only when it starts."
+  info "Next, choose its services and approve them: ./box account auth ${provider} ${account}"
 }
 
 accounts_remove() {
   local provider="${1:-}" account rest out
   account="$(accounts_args "$@")"
-  [ -n "$(accounts_services "${provider}" "${account}")" ] || die "${account} is not one of the box's accounts. ./box accounts lists them."
+  [ -n "$(accounts_services "${provider}" "${account}")" ] || die "${account} is not one of the box's accounts. ./box account list shows them."
   out="$(accounts_run remove "${provider}" "${account}" 2>&1 || true)"
   rest="$(accounts_list | awk -v p="${provider}" -v a="${account}" '!($1==p && $2==a)')"
   accounts_save "${rest}"
@@ -977,14 +871,79 @@ accounts_remove() {
   esac
 }
 
-# Opens the provider's approval page for an account in the box's browser,
-# where the owner signs in if asked and chooses Allow. The link works only
-# there: the provider's redirect back goes to the box's localhost.
+# Asks which services the account should have, numbered, with the current
+# ones marked, and prints the choice as service names.
+accounts_choose() {
+  local have="$1" service n=0 answer word mark chosen=""
+  local -a all=()
+  read -r -a all <<<"${GOOGLE_SERVICES}"
+  say "Services for $2" >&2
+  for service in "${all[@]}"; do
+    n=$((n + 1))
+    if [[ "+${have}+" == *"+${service}+"* ]]; then mark="(now)"; else mark="     "; fi
+    printf '    %d. %s %s\n' "${n}" "${mark}" "$(google_service_about "${service}")" >&2
+  done
+  info "The box asks Google for all the access each chosen server accepts, and" >&2
+  info "limits nothing. Each one adds its tools to every agent session that loads" >&2
+  info "it. Google's tool lists:" >&2
+  info "  https://developers.google.com/workspace/guides/mcp-server-tools" >&2
+  read -r -p "  Numbers or names, separated by spaces, or all: " answer
+  for word in ${answer//,/ }; do
+    if [[ "${word}" =~ ^[0-9]+$ ]] && [ "${word}" -ge 1 ] && [ "${word}" -le "${#all[@]}" ]; then
+      chosen="${chosen} ${all[$((word - 1))]}"
+    else
+      chosen="${chosen} ${word}"
+    fi
+  done
+  printf '%s' "${chosen# }"
+}
+
+# Sets the account's services and prints the link to the provider's
+# approval page for exactly those, to open in the box's browser. Any earlier
+# sign-in is ended at the provider first, so access to services no longer
+# chosen ends with it. The link works only in the box's browser: the
+# provider's redirect back goes to the box's localhost.
 accounts_auth() {
-  local provider="${1:-}" account url why
+  local provider="${1:-}" account have services="" service rest url why out
   account="$(accounts_args "$@")"
-  [ -n "$(accounts_services "${provider}" "${account}")" ] || die "${account} is not one of the box's accounts. Add it first: ./box accounts add ${provider} ${account}"
+  shift 2
+  have="$(accounts_services "${provider}" "${account}")"
+  [ -n "${have}" ] || die "${account} is not one of the box's accounts. Add it first: ./box account add ${provider} ${account}"
+  [ "${have}" != - ] || have=""
   box_running || die "The box is not running. Start it with ./box up"
+  if accounts_run status | awk -v p="${provider}" -v a="${account}" '$1==p && $2==a && $4=="no-client" { found=1 } END { exit !found }'; then
+    die "No OAuth client for ${account} yet. Run: ./box account add ${provider} ${account}"
+  fi
+  if [ "$#" = 0 ]; then
+    [ -t 0 ] || die "Name the services: ./box account auth ${provider} ${account} SERVICE... (or all). Services: ${GOOGLE_SERVICES}"
+    # shellcheck disable=SC2046  # a list of words
+    set -- $(accounts_choose "${have}" "${account}")
+  fi
+  if [ "$*" = all ]; then
+    # shellcheck disable=SC2086  # a list of words
+    set -- ${GOOGLE_SERVICES}
+  fi
+  for service in "$@"; do
+    case " ${GOOGLE_SERVICES} " in *" ${service} "*) ;; *) die "Google has no \"${service}\" server here. Services: ${GOOGLE_SERVICES}" ;; esac
+    case "+${services}+" in *"+${service}+"*) ;; *) services="${services:+${services}+}${service}" ;; esac
+  done
+  [ -n "${services}" ] || die "No services chosen. Nothing was changed."
+
+  # End the earlier sign-in first: a new approval does not take back access
+  # given before.
+  out="$(accounts_run sign-out "${provider}" "${account}" 2>/dev/null || true)"
+  case "${out}" in
+    *not-revoked*) info "Ended the earlier sign-in on the box, but Google did not confirm ending it."
+                   info "End it at https://myaccount.google.com/connections while signed in as ${account}." ;;
+    *revoked*)     info "Ended the earlier sign-in at Google. The account's servers are off until you approve again." ;;
+  esac
+  if [ "${services}" != "${have}" ]; then
+    rest="$(accounts_list | awk -v p="${provider}" -v a="${account}" '!($1==p && $2==a)')"
+    accounts_save "$(printf '%s\n%s %s %s\n' "${rest}" "${provider}" "${account}" "${services}")"
+    # The containers pick up the new list (Chromium restarts and reopens its tabs).
+    box_up
+    wait_for_local || die "The box did not come back up. See ./box logs"
+  fi
   [ -n "$(compose ps -q accounts 2>/dev/null)" ] || die "The accounts container is not running. See ./box logs"
   # The link comes on the command's output; Docker's own progress lines and
   # the command's complaints come on its error output.
@@ -993,26 +952,25 @@ accounts_auth() {
   case "${url}" in
     https://*) rm -f "${why}" ;;
     *) url="$(tail -1 "${why}")"; rm -f "${why}"
-       case "${url}" in
-         *"No OAuth client"*) die "No OAuth client for ${account} yet. Run: ./box accounts add ${provider} ${account}" ;;
-         *) die "The accounts container gave no approval link. It said: ${url}" ;;
-       esac ;;
+       die "The accounts container gave no approval link. It said: ${url}" ;;
   esac
 
-  say "Approve access for ${account}"
+  say "Approve ${services//+/, } for ${account}"
   info "Copy this link and open it in the box's own browser, in the web desktop at"
   info "$(accounts_base) (it works only there). Google must show"
   info "${account}: if it shows another account, switch to ${account} before"
   info "going on. Check the access listed and choose Allow. The page then says the"
   info "box can act as ${account}."
   printf '\n%s\n\n' "${url}"
-  info "The link works for ten minutes. Afterwards, ./box accounts shows ${account} as approved."
+  info "The link works for ten minutes; for a new one, run this again. Afterwards,"
+  info "./box account list shows ${account} as approved, and agents see its servers"
+  info "through the box's box_status tool at the start of their next session."
 }
 
-cmd_accounts() {
+cmd_account() {
   need_env; need_docker
   case "${1:-}" in
-    ""|list)  if [ -z "$(accounts_list)" ]; then info "No accounts. Add one: ./box accounts add google EMAIL"; else accounts_show; fi ;;
+    ""|list)  if [ -z "$(accounts_list)" ]; then info "No accounts. Add one: ./box account add google EMAIL"; else accounts_show; fi ;;
     add)      shift; accounts_add "$@" ;;
     auth)     shift; accounts_auth "$@" ;;
     remove)   shift; accounts_remove "$@" ;;
@@ -1064,12 +1022,13 @@ case "${1:-}" in
   down)        need_env; compose down; info "Stopped. The volumes are kept." ;;
   status)      cmd_status ;;
   agent)       shift; cmd_agent "$@" ;;
-  new-secrets) shift; cmd_new_secrets "$@" ;;
+  new-secret)  shift; cmd_new_secret "$@" ;;
+  new-secrets) shift; cmd_new_secret "$@" ;;  # the earlier name, still accepted
   new-tunnel)  cmd_new_tunnel ;;
   update)      shift; cmd_update "$@" ;;
   logs)        need_env; compose logs -f --tail 100 ;;
-  handoff)     need_env; write_handoff; info "Wrote ${DIR}/agent-handoff.md" ;;
   clean)       shift; cmd_clean "$@" ;;
-  accounts)    shift; cmd_accounts "$@" ;;
-  *)           sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  account)     shift; cmd_account "$@" ;;
+  accounts)    shift; cmd_account "$@" ;;  # the earlier name, still accepted
+  *)           sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac; exit $?  # on this line: update may replace this file while it runs

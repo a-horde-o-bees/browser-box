@@ -1,6 +1,6 @@
 # The browser box's accounts container: a pass-through to each signed-in
 # account's own MCP servers, such as Google's for Drive, Docs, and Sheets.
-# Optional; ./box accounts add turns it on. See README.md, "Account MCP
+# Optional; ./box account add turns it on. See README.md, "Account MCP
 # servers".
 #
 # One program using only Python's standard library, so there are no

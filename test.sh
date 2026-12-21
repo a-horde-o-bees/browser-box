@@ -88,9 +88,15 @@ step "Run ./box the way a person would (local-only, discarded afterwards)"
 sed -e "s/^BOX_NAME=.*/BOX_NAME=${TEST_NAME}/" -e "s/^BOX_LOCAL_PORT=.*/BOX_LOCAL_PORT=${TEST_PORT}/" \
   .env.example > .env
 chmod 600 .env
+# The box's box_status tool, asked inside the box past the login, which
+# this test does not know.
+box_status() {
+  docker exec "${TEST_NAME}-browser-1" curl -s --unix-socket /run/box/helper.sock -X POST http://box/box/mcp \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"box_status"}}'
+}
 ./box setup --local-only </dev/null
 grep -q '^BOX_GUI_HASH=.' .env && grep -q '^BOX_MCP_HASH=.' .env
-grep -q "http://localhost:${TEST_PORT}/mcp" agent-handoff.md && ! grep -q '@[A-Z]' agent-handoff.md
+OUT="$(box_status)"; grep -q "http://localhost:${TEST_PORT}/box/mcp" <<<"${OUT}"
 ./box status
 ./box agent off
 # Captured first: grep -q stops reading early, and pipefail would then
@@ -101,28 +107,45 @@ STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
 ./box clean 14
 # Account MCP servers: an account; its made-up OAuth client pasted through
 # a pipe the way a person pastes it at the prompt, after a bad one is
-# refused; its approval page; a service added; removal.
-OUT="$(./box accounts add google One@Example.com </dev/null)"; grep -q "No OAuth client yet" <<<"${OUT}"
-if printf '123-selftest.apps.googleusercontent.com\nnot a secret!\n' | ./box accounts add google one@example.com >/dev/null 2>&1; then
+# refused; its services chosen and its approval page; a new choice; removal.
+if ./box account add google one@example.com drive </dev/null >/dev/null 2>&1; then
+  echo "FAIL: add took services, which auth chooses"; exit 1
+fi
+OUT="$(./box account add google One@Example.com </dev/null)"; grep -q "No OAuth client yet" <<<"${OUT}"
+grep -q '^BOX_ACCOUNTS=google/one@example.com/-$' .env
+if printf '123-selftest.apps.googleusercontent.com\nnot a secret!\n' | ./box account add google one@example.com >/dev/null 2>&1; then
   echo "FAIL: a malformed client secret was accepted"; exit 1
 fi
-if ./box accounts add github someone </dev/null >/dev/null 2>&1; then
+if ./box account add github someone </dev/null >/dev/null 2>&1; then
   echo "FAIL: an unknown provider was accepted"; exit 1
 fi
-OUT="$(printf '123-selftest.apps.googleusercontent.com\nGOCSPX-selftest_secret\n' | ./box accounts add google one@example.com 2>&1)"
-if grep -q GOCSPX <<<"${OUT}"; then echo "FAIL: ./box accounts add printed the secret"; exit 1; fi
+OUT="$(printf '123-selftest.apps.googleusercontent.com\nGOCSPX-selftest_secret\n' | ./box account add google one@example.com 2>&1)"
+if grep -q GOCSPX <<<"${OUT}"; then echo "FAIL: ./box account add printed the secret"; exit 1; fi
 docker run --rm --entrypoint sh -v "${TEST_NAME}-accounts:/v" "${TEST_NAME}:local" -c 'f=/v/clients/123-selftest.apps.googleusercontent.com.json; grep -q "GOCSPX-selftest_secret" "$f" && [ "$(stat -c %a "$f")" = 600 ]'
-OUT="$(./box accounts auth google one@example.com)"; grep -q "^https://.*login_hint=one%40example.com" <<<"${OUT}"
-OUT="$(./box accounts)"; grep -q "one@example.com: not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
+OUT="$(./box account list)"; grep -q "one@example.com: no services chosen yet" <<<"${OUT}"
+if ./box account auth google one@example.com </dev/null >/dev/null 2>&1; then
+  echo "FAIL: auth ran without a terminal and without services named"; exit 1
+fi
+OUT="$(./box account auth google one@example.com drive docs sheets </dev/null)"
+grep -q "^https://.*login_hint=one%40example.com" <<<"${OUT}" && grep -q "auth%2Fdocuments" <<<"${OUT}"
+if grep -q "auth%2Fgmail" <<<"${OUT}"; then echo "FAIL: the approval link asks for a service not chosen"; exit 1; fi
+grep -q '^BOX_ACCOUNTS=google/one@example.com/drive+docs+sheets$' .env
+OUT="$(./box account list)"; grep -q "one@example.com: not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
+OUT="$(./box accounts list)"; grep -q "one@example.com: not approved yet" <<<"${OUT}"  # the earlier name still works
 grep -q '^COMPOSE_PROFILES=accounts$' .env
-./box handoff; grep -q "http://localhost:${TEST_PORT}/accounts/google/one@example.com/drive" agent-handoff.md
-./box accounts add google one@example.com gmail </dev/null
-grep -q '^BOX_ACCOUNTS=google/one@example.com/drive+docs+sheets+gmail$' .env
-OUT="$(./box accounts remove google one@example.com)"; grep -q "Removed one@example.com" <<<"${OUT}"
+OUT="$(box_status)"; grep -q "http://localhost:${TEST_PORT}/accounts/google/one@example.com/drive" <<<"${OUT}" \
+  && grep -q "one@example.com: drive, docs, sheets; not approved yet" <<<"${OUT}"
+# A new choice replaces the old one.
+OUT="$(./box account auth google one@example.com gmail </dev/null)"; grep -q "auth%2Fgmail" <<<"${OUT}"
+if grep -q "auth%2Fdocuments" <<<"${OUT}"; then echo "FAIL: the new approval link still asks for a service dropped"; exit 1; fi
+grep -q '^BOX_ACCOUNTS=google/one@example.com/gmail$' .env
+OUT="$(./box account remove google one@example.com)"; grep -q "Removed one@example.com" <<<"${OUT}"
+OUT="$(box_status)"; if grep -q "/accounts/google/one@example.com/" <<<"${OUT}"; then echo "FAIL: box_status still lists a removed account"; exit 1; fi
 grep -q '^BOX_ACCOUNTS=$' .env && grep -q '^COMPOSE_PROFILES=$' .env
 # A box from before account MCP servers: its old setting is cleared on update.
 echo 'BOX_GWS_ACCOUNTS=old@example.com' >> .env
-./box new-secrets mcp </dev/null
+./box new-secret mcp </dev/null
+if ./box new-secret </dev/null >/dev/null 2>&1; then echo "FAIL: ./box new-secret ran without saying which login"; exit 1; fi
 OUT="$(./box update "${PACKAGE}")"; grep -q "Google Workspace has moved" <<<"${OUT}"
 grep -q '^BOX_GWS_ACCOUNTS=$' .env
 ./box down
@@ -132,7 +155,7 @@ SQUATTER=$!
 sleep 1
 OUT="$(./box up)"; kill "${SQUATTER}"
 grep -q "now opens at http://localhost:$((TEST_PORT + 1))" <<<"${OUT}" && grep -q "^BOX_LOCAL_PORT=$((TEST_PORT + 1))\$" .env
-grep -q "http://localhost:$((TEST_PORT + 1))/mcp" agent-handoff.md
+OUT="$(box_status)"; grep -q "http://localhost:$((TEST_PORT + 1))/mcp" <<<"${OUT}"
 STATUS="$(./box status)"; grep -q "Local front door:  http://localhost:$((TEST_PORT + 1)) 401" <<<"${STATUS}"
 ./box down
 

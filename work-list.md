@@ -58,24 +58,24 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 
 - Addresses: `/accounts/<provider>/<account>/<service>`, for example `/accounts/google/me@example.com/drive`, behind the MCP login, 503 while agent access is off. The provider comes first so that others fit later without renaming.
 - The front door checks the login and hands the request to the `accounts` container (`accounts/server.py`, standard library only). It drops the box's login and headers, adds the account's token, and sends the request to the provider. Body and reply pass unchanged.
-- One exception: when the account is not approved or its token is refused, the caller gets a plain message naming the `./box accounts auth` command, not the provider's sign-in challenge.
+- One exception: when the account is not approved or its token is refused, the caller gets a plain message naming the `./box account auth` command, not the provider's sign-in challenge.
 - The container forwards only requests the front door marked, so a web page in the box's browser cannot use it directly.
 - Sign-in happens in the box's browser, finishes at the box's localhost, and is kept only if it was given as the account asked for.
-- A client per account is supported; an installed client can be reused.
-- Commands: `./box accounts`, `add`, `auth`, `remove` (which revokes at Google). `./box update` retires the old Google Workspace settings.
+- One Google Cloud project and client per account, named `browserbox-<box>-<account>` and `browserbox-<box>`; the command gives the names. Every client is pasted with its secret.
+- Services are Google's nine generally available Workspace MCP servers. At approval the box reads the access each chosen server accepts from its protected resource metadata and asks for all of it; limits are left to the client's tool rules and Google's approvals.
+- `add` sets up the account and its client only. `auth` asks which services it should have, ends any earlier sign-in at Google, and prints the link for exactly those; running it again changes them. One list: what is approved is what the box serves.
+- Commands: `./box account list`, `add`, `auth`, `remove` (which revokes at Google). `./box update` retires the old Google Workspace settings.
 - General, built once: addresses, login check, access switch, header handling, token swap, forwarding, the refusal message, the log line per request, the volume, the commands. Per provider: sign-in, renewal, revoking, and the table of servers. Only Google's is built.
 
 **To do**
 
 - [ ] Owner, optional: can local Claude Code do without the pass-through? Its docs support a fixed OAuth client (`claude mcp add --transport http --client-id … --client-secret --callback-port …`) and tell same-address entries apart by name, so two Google accounts probably work. Not confirmed: how sign-ins are keyed, and whether Google's addresses are refused as "Anthropic-hosted". Cloud and `claude -p` sessions cannot sign in at all, so the pass-through stays needed there.
 - [ ] See the approval form in a real Claude Code session, cloud and local, and answer it. The nkcc entries are in that repository's `.mcp.json`; a new session there makes one small edit to its work list.
-- [ ] An address that lists the box's account servers, behind the MCP login, so an agent finds them without reading this repository. Today unknown paths answer 401 like real ones, so they cannot be found by trying.
-- [ ] `./box accounts client google EMAIL`: change an account's OAuth client in place. Today that takes `remove`, which ends the sign-in at Google, then `add`.
+- [ ] `./box account client google EMAIL`: change an account's OAuth client in place. Today that takes `remove`, which ends the sign-in at Google, then `add`.
+- [ ] Try Chat and People with a real account: they may need their APIs turned on in the project, which the client page's link does not do.
 - [ ] Check that Google's approval page shows the name of a project chosen before making the client (the new client steps rely on it), and whether a project made on the client page can be renamed under *Branding*.
-- [ ] Drive's server asks for `drive.readonly` and `drive.file`, so it changes only files it created; Docs and Sheets edit anything the account can. Does Google's Drive server accept the full `drive` scope, and should a box offer it?
-- [ ] Measure what repeating Google's tool lists per account costs: `/context` in a session with two accounts' entries. Claude Code defers MCP tools past a threshold, so expect mostly tool names.
 - [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: leave one account approved for 8 days.
-- [ ] What an agent sees when the daily limit runs out (5,000 requests a day per project per product; a client per account gives each account its own).
+- [ ] What an agent sees when the daily limit runs out (5,000 requests a day per project per product; the limit is per project, and each account has its own project).
 - [ ] Offer Google's reduced address `/mcp/v1self` (fewer tools, fewer approvals) as a per-account choice, or only the full one?
 - [ ] Later, when wanted: the provider kind for servers that follow the MCP standard's sign-in, and the kind for a fixed key.
 
@@ -92,7 +92,7 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 
 - Through the box, over plain HTTP: Drive listed both shared drives and read a file's details; Docs read a whole document; Sheets started and listed its tools.
 - A Docs replace-text call that matched nothing came back asking for approval, which only an MCP client can show. So edits need the entries in `.mcp.json`, not direct calls.
-- A session loads `.mcp.json` only when it starts, so the first session could not use the servers it had just added. The README, the handoff and `./box accounts add` now say so.
+- A session loads `.mcp.json` only when it starts, so the first session could not use the servers it had just added. The README and `./box account add` now say so, and the box's `box_status` tool now tells each session what `.mcp.json` should hold.
 - Google's client page, with *Create a new project*, names the project `personal-mode-app` and gives no choice; the owner's earlier client ended up in a project named for a test. The client steps now start at the project list.
 
 **Prior art (searched 2026-12-19): keep our own forwarder**
@@ -141,7 +141,7 @@ Decided: the browser only. Hold `/mcp` per MCP session, with "in use since…" f
 ## Owner's to-do (home computer)
 
 - [ ] Update each box once this lands: `./box update` in its folder.
-- [ ] Move the nkcc account to a client in a project with a recognizable name, if wanted: `./box accounts remove google EMAIL`, `./box accounts add google EMAIL`, paste the new client, `./box accounts auth google EMAIL`.
+- [ ] Move the nkcc account to a client in a project with a recognizable name, if wanted: `./box account remove google EMAIL`, `./box account add google EMAIL`, paste the new client, `./box account auth google EMAIL`.
 - [ ] Finish the test box in `~/browserbox-test`: `git fetch origin && git checkout main && git pull`, then `./box setup`. Its address still answered 502 on 2026-12-21. Done when `./box status` shows the public address as `401 (up)`.
 
 ## Decided
@@ -151,4 +151,6 @@ Decided: the browser only. Hold `/mcp` per MCP session, with "in use since…" f
 - Google accounts in the browser are managed in the web desktop, not by `./box`.
 - Cloudflare Access emails are managed in the Cloudflare dashboard.
 - No hardware encoding on this host (Docker on WSL2).
+- Agents learn the box's setup from the box itself: `box_status` on `/box/mcp` lists the accounts, their approvals and the `.mcp.json` entries, and the server's instructions say to check it at each session start. `agent-handoff.md` is gone; first contact is the two entries and the login, shown by setup and `./box status`.
+- Agents get read-only status only. Commands that change the box (accounts, logins, the access switch, the tunnel, updates) stay with the owner at the computer: the access switch and account approvals exist to limit agents.
 - One MCP server entry per account and service, not one shared entry with an account parameter. Claude Code's permission rules match tool names, not arguments, so only separate entries let a repository allow, ask for, or leave out one account; the account also shows in every tool name. A parameter would mean rewriting Google's tool lists, which the pass-through does not do.

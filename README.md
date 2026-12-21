@@ -5,9 +5,9 @@ The one place an AI agent goes to act as a chosen set of your signed-in accounts
 With that one login, an agent gets:
 
 - **The browser** (`/mcp`): Playwright MCP, driving the same Chromium you see.
-- **A hand-over tool** (`/box/mcp`): `hand_to_person` brings a tab to the front and gives you a link, for CAPTCHAs, sign-ins, and final submits.
+- **The box's own tools** (`/box/mcp`): `hand_to_person` brings a tab to the front and gives you a link, for CAPTCHAs, sign-ins, and final submits; `box_status` tells the agent the box's accounts, whether each is approved, and the `.mcp.json` entries it needs.
 - **A files folder** (`/box/files`): files in and out of the browser's downloads and uploads.
-- **Account MCP servers** (`/accounts/...`, optional): Google's own MCP servers for Drive, Docs, Sheets, and more, one address per account and service, for the accounts you approve.
+- **Account MCP servers** (`/accounts/...`, optional): Google's own MCP servers for Drive, Docs, Sheets, Gmail, Calendar, and more, one address per account and service, for the accounts you approve.
 
 Each box starts as a fresh browser and keeps its sign-ins across restarts and updates. For another set of accounts, run another box.
 
@@ -110,9 +110,19 @@ AI agent ─────── Cloudflare ───┘         ├─ /box/agent
    1. **Turn agent access off,** at `https://<address>/box/agent` (desktop login; works on a phone) or with `./box agent off`. Google has refused sign-ins from browsers open to automation. Chromium restarts and reopens its tabs.
    2. **Sign in, in the web desktop.** Set Chromium to *Continue where you left off*, then sign in to each account on its website. For Google, sign in at `gmail.com`, and add more accounts with your picture, then *Add another account*. Signing in to Chromium itself (sync) and *Add profile* are turned off, so everything stays in the one profile the agent uses. Password-manager extensions from the Chrome Web Store work; set the auto-lock to suit restarts.
    3. **Turn agent access back on,** with the same switch or `./box agent on`.
-8. **Connect an agent.** Setup writes `agent-handoff.md` in the box's folder; `./box handoff` writes it again, for example after adding an account's MCP servers. It holds no password. Give it to an agent in a session for the repository the box serves: it explains the box, the MCP servers to add, the rules, and how to get the MCP login without it appearing in a chat. If that repository is public, it also says how to keep the address out of it. On Windows, `explorer.exe .` opens the folder.
+8. **Connect an agent,** in the repository it works in. Setup ends by showing these steps with the box's own address, and `./box status` shows them again.
+   1. **Add the box's two servers** to the repository's `.mcp.json`:
 
-   In Claude Code on the web, Claude asks you to save the MCP login in a secure form, as the environment's network secret for the box's address, and adds to `.mcp.json`: `browser-box` (`/mcp`), `browser-box-person` (`/box/mcp`), and one entry for each account server, if set up. Other MCP clients send the MCP login as an `Authorization` header; the file says how.
+      ```json
+      {
+        "mcpServers": {
+          "browser-box": { "type": "http", "url": "https://<address>/mcp" },
+          "browser-box-person": { "type": "http", "url": "https://<address>/box/mcp" }
+        }
+      }
+      ```
+   2. **Give it the MCP login,** never in a chat. In Claude Code on the web, save it as the environment's network secret for the box's address, with Basic authentication and username `mcp`; Claude offers a secure form for it. Other MCP clients send it in each entry's `"headers": { "Authorization": "Basic ${BROWSER_BOX_AUTH}" }`, with base64 of `mcp:PASSWORD` in that environment variable, set outside the repository. If the repository is public, write the URLs as `${BROWSER_BOX_URL}/mcp` and so on, and set `BROWSER_BOX_URL` in the environment's variables.
+   3. **Start a new session.** The `browser-box-person` server gives the agent the box's rules, and tells it to call `box_status` at the start of each session. `box_status` lists the box's account servers and whether each is approved; when `.mcp.json` differs, the agent offers to change it and says that a new session is needed to load the change.
 
    Then, from a session in that repository, check that the agent can list tabs, open pages, and use each account without Google asking to verify.
 
@@ -148,34 +158,31 @@ To add a Google account:
 1. **Add it,** on the box's computer:
 
    ```bash
-   cd ~/browser-box && ./box accounts add google me@example.com
+   cd ~/browser-box && ./box account add google me@example.com
    ```
 
-   That gives it Drive, Docs, and Sheets. To choose, name the services: any of `drive docs sheets slides gmail calendar tasks`. The first account restarts the browser once, which reopens its tabs.
-2. **Give it an OAuth client,** when the command asks for one: a *Desktop app* client marked **Use this client for an AI-powered agent**. Paste its ID and secret at the prompt. The secret shows in the terminal as you paste it; it goes into the `<name>-accounts` volume only, and no file holding it is left in the box's folder.
+   The first account restarts the browser once, which reopens its tabs.
+2. **Make its project and OAuth client,** when the command asks. Each account gets its own Google Cloud project and client, so it has its own daily limit and its own name on Google's approval page. Use your own browser, not the box's: agents can read the box's screen. Sign in to Google as that account; if a page shows another, switch with the picture at the top right. The command gives the names to use, made from the box's name and the part of the address before the `@`, such as `browserbox-nkcc-admin` for `admin@…` in the box `nkcc`.
+   1. **Create the project** at [`console.cloud.google.com/projectcreate`](https://console.cloud.google.com/projectcreate), named `browserbox-<box>-<account>`. Leave *Organization* and *Location* as Google fills them in: the account's Google Workspace organization, or *No organization* for a Gmail account. Google allows 30 characters, so the command shortens longer names.
+   2. **Create the client** at the [Google OAuth client page](#addresses). *Select Project:* that project. *Application type:* Desktop app. *Name:* `browserbox-<box>`. Keep *Use this client for an AI-powered agent*, agree to the policy, and create it.
+   3. **Paste its ID and secret** at the prompt. Google shows the secret only then. It shows in the terminal as you paste it, goes into the `<name>-accounts` volume only, and no file holding it is left in the box's folder.
 
-   - **A client you already have:** paste its ID and the secret you saved. Google shows a client's secret only when it is created, so a client whose secret you did not save cannot be used; make a new one.
-   - **A client already installed in this box,** for another account: paste its ID and leave the secret empty. The command lists them.
-   - **A new client:** use your own browser, not the box's: agents can read the box's screen. Sign in to Google as that account; if a page shows another, switch with the picture at the top right.
-     1. **Choose the project** at [`console.cloud.google.com/cloud-resource-manager`](https://console.cloud.google.com/cloud-resource-manager). Use one listed there, or choose *Create project* and give it a name you will recognize: Google's approval page in step 3 shows it. Creating the project on the client page instead names it `personal-mode-app`, with no choice.
-     2. **Create the client** at the [Google OAuth client page](#addresses), the link the command shows. Under *Select Project*, choose that project. Keep *Application type: Desktop app* and *Use this client for an AI-powered agent*, agree to the policy, and create it. Copy its ID and secret.
-
-   To rename what Google's approval page shows later, edit the project's *Google Auth Platform → Branding*. To replace a client pasted wrongly, remove the account and add it again.
-
-   A client made this way serves only the account that made it, so each account gets its own. A Desktop client made in a Google Workspace organization with *Audience: Internal* serves that organization's accounts: for the next one, paste its ID and leave the secret empty.
-3. **Approve the account,** once. It must be signed in to Google in the box's browser (Install, step 7). Then
+   The client serves only the account that made it. To replace a client pasted wrongly, remove the account and add it again. To rename what Google's approval page shows, edit the project's *Google Auth Platform → Branding*.
+3. **Choose its services and approve them.** The account must be signed in to Google in the box's browser (Install, step 7). Then
 
    ```bash
-   ./box accounts auth google me@example.com
+   ./box account auth google me@example.com
    ```
 
-   prints a link to Google's approval page. Copy it into the box's browser, in the web desktop. Make sure Google shows that account, switching to it if another is shown, then check the access listed and choose *Allow*. The link works for ten minutes, and only in the box's browser, because Google sends it back to the box's own `localhost`. An approval given as a different account is not kept.
-4. **Connect the agent:** `./box handoff` adds each address to `agent-handoff.md` as an entry for `.mcp.json`, with the same login. Add the entries to the agent's repository and start a new session: Claude Code reads `.mcp.json` only when a session starts.
+   lists Google's services, with the account's current ones marked, and asks which it should have: any of Drive, Docs, Sheets, Slides, Gmail, Calendar, Tasks, Chat and People, by number or name, or `all`. Each service is one of Google's MCP servers, and each adds its tools to every agent session that loads it, from 2 for Docs to about 30 for Gmail ([Google's tool lists](https://developers.google.com/workspace/guides/mcp-server-tools)). The box asks Google for all the access each chosen server says it accepts, read from the server at the time, and limits nothing: what an agent may do is set by the tools its client allows and by Google's own approvals. Without a terminal, name them: `./box account auth google me@example.com drive docs sheets`.
 
-- **What an agent can do** is what Google's servers offer for the access you approved. For Drive that is reading everything the account can, and changing only files made or opened through the server.
-- **Adding a service later:** `./box accounts add google me@example.com gmail`, then approve the account again.
-- **Removing an account:** `./box accounts remove google me@example.com` ends its sign-in at Google and deletes it from the box, with its OAuth client if no other account uses it. To delete the client at Google too, use Google Cloud console, *Google Auth Platform → Clients* (`https://console.cloud.google.com/auth/clients`).
-- **"The browser box cannot use the google account…"** from a call means the approval was never given, ended, or does not cover that service: run the `./box accounts auth` command the message names.
+   It then prints a link to Google's approval page, asking for exactly the access those services need. Copy it into the box's browser, in the web desktop. Make sure Google shows that account, switching to it if another is shown, then check the access listed and choose *Allow*. The link works for ten minutes, and only in the box's browser, because Google sends it back to the box's own `localhost`. An approval given as a different account is not kept.
+4. **Connect the agent:** nothing to do on the box's computer. In its next session, the agent sees the new servers through `box_status`, offers to add them to `.mcp.json`, and then needs a new session to load them: Claude Code reads `.mcp.json` only when a session starts.
+
+- **What an agent can do** is everything Google's servers offer for the services you approved, less any tools its client is told not to use (Claude Code's permission rules, or a connector's tool switches). Google still asks a person before actions such as trashing, sharing, or sending.
+- **Changing the services:** run `./box account auth` again and choose differently. It first ends the account's sign-in at Google, so access to services you drop ends too, then gives a new link. Until you approve it, all of the account's servers answer "not approved".
+- **Removing an account:** `./box account remove google me@example.com` ends its sign-in at Google and deletes it from the box, with its OAuth client if no other account uses it. To delete the client at Google too, use Google Cloud console, *Google Auth Platform → Clients* (`https://console.cloud.google.com/auth/clients`).
+- **"The browser box cannot use the google account…"** from a call means the approval was never given, ended, or does not cover that service: run the `./box account auth` command the message names.
 - **Limits:** Google allows 5,000 requests a day for each project and service at no charge, and refuses calls past that until the next day.
 - **Boxes that had the earlier Google Workspace server** (`./box gws`): it is gone. `./box update` clears its settings; add each account again as above, then delete its volume with `docker volume rm <name>-gws`.
 
@@ -191,7 +198,7 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | `https://<address>` | Desktop | The web desktop, from anywhere |
 | `https://<address>/box/agent` | Desktop | Agent access on and off |
 | `https://<address>/mcp` | MCP | Playwright MCP, the browser |
-| `https://<address>/box/mcp` | MCP | The `hand_to_person` tool |
+| `https://<address>/box/mcp` | MCP | The box's rules and its tools: `hand_to_person` and `box_status` |
 | `https://<address>/box/files` | MCP | The files folder |
 | `https://<address>/box/boot-log` | MCP | One line per start |
 | `https://<address>/accounts/<provider>/<account>/<service>` | MCP | An account's MCP server, such as `/accounts/google/me@example.com/drive` |
@@ -201,11 +208,12 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | Address | What it is for |
 |---|---|
 | `https://github.com/a-horde-o-bees/browser-box/releases/latest/download/browser-box.tar.gz` | The newest box package |
-| `https://console.cloud.google.com/cloud-resource-manager` | Your Google Cloud projects: choose one, or create one with a name you pick, before making a client |
-| `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true` | Google OAuth client page: make an account's client (Account MCP servers, step 2), in a project chosen first. Open it signed in as that account. It turns on the Workspace, Workspace MCP and Tasks MCP APIs, selects *Desktop app* and *Use this client for an AI-powered agent*, and asks for a project, existing or new. It makes a new client each time |
+| `https://console.cloud.google.com/projectcreate` | Create a Google Cloud project, one per account, before making its client |
+| `https://console.cloud.google.com/cloud-resource-manager` | Your Google Cloud projects, to find or delete one |
+| `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true` | Google OAuth client page: make an account's client (Account MCP servers, step 2), in the account's project, made first. Open it signed in as that account. It turns on the Workspace, Workspace MCP and Tasks MCP APIs, selects *Desktop app* and *Use this client for an AI-powered agent*, and asks for the project. It makes a new client each time |
 | `https://console.cloud.google.com/auth/clients` | The project's OAuth clients, to delete one |
 | `https://console.cloud.google.com/auth/branding` | The project's app name, which Google's approval page shows |
-| `https://myaccount.google.com/connections` | The apps an account has approved, to end a box's sign-in by hand when `./box accounts remove` says Google did not confirm it |
+| `https://myaccount.google.com/connections` | The apps an account has approved, to end a box's sign-in by hand when `./box account remove` says Google did not confirm it |
 
 **Made fresh each time,** so only the command can give a working one. These show their shape:
 
@@ -215,7 +223,7 @@ Every address the box or this README sends you to. `<address>` is the box's publ
   https://dash.cloudflare.com/argotunnel?aud=&callback=https%3A%2F%2Flogin.cloudflareaccess.org%2F<one-time-token>
   ```
 
-- **Google approval page,** from `./box accounts auth google <account>`. Good for ten minutes:
+- **Google approval page,** from `./box account auth google <account>`. Good for ten minutes:
 
   ```
   https://accounts.google.com/o/oauth2/v2/auth?client_id=<client-id>.apps.googleusercontent.com&redirect_uri=http%3A%2F%2F127.0.0.1%3A8701%2Foauth%2Fcallback&response_type=code&scope=<scopes>&state=<one-time-state>&code_challenge=<pkce-challenge>&code_challenge_method=S256&access_type=offline&prompt=consent&login_hint=<account>
@@ -236,16 +244,17 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | `./box up`, `./box down` | Start, stop; volumes are kept |
 | `./box status` | Containers, whether the box answers locally and at its address, agent access, recipe version, last boot |
 | `./box agent off`, `./box agent on` | Turn agent access off (needed while signing in to Google) and on; the same as `/box/agent` |
-| `./box new-secrets [desktop\|mcp]` | Replace a lost or leaked login, and show the new one |
+| `./box new-secret desktop\|mcp` | Replace the lost or leaked desktop or MCP login, and show the new one. `./box new-secrets`, the earlier name, still works |
 | `./box new-tunnel` | Replace the tunnel, same address |
-| `./box handoff` | Write `agent-handoff.md` again |
 | `./box update [FILE]` | Get the newest recipe (or a downloaded `browser-box.tar.gz`), rebuild, restart |
 | `./box logs` | Follow the logs |
 | `./box clean [DAYS]` | Delete agent tool output and files-folder files older than DAYS days (14) |
-| `./box accounts` | The accounts with MCP servers, their addresses, whether each is approved, and its OAuth client |
-| `./box accounts add google EMAIL [SERVICE...]` | Add an account or more of its services; asks for its OAuth client |
-| `./box accounts auth google EMAIL` | Print the link to Google's approval page for that account, to open in the box's browser |
-| `./box accounts remove google EMAIL` | End the account's sign-in at Google and delete it from the box |
+| `./box account list` | The accounts with MCP servers, their addresses, whether each is approved, and its OAuth client |
+| `./box account add google EMAIL` | Add an account; asks for its OAuth client |
+| `./box account auth google EMAIL [SERVICE...\|all]` | Choose the account's services (it asks, at a terminal), end its earlier sign-in at Google, and print the link to Google's approval page, to open in the box's browser |
+| `./box account remove google EMAIL` | End the account's sign-in at Google and delete it from the box |
+
+`./box accounts`, the earlier name, still works the same way.
 
 ## Where the secrets are
 
@@ -263,11 +272,11 @@ The box restarts after a reboot with no one present, so what it needs at start s
 
 | Lost | Do | What changes |
 |---|---|---|
-| Desktop login | `./box new-secrets desktop` | Nothing in the browser |
-| MCP login | `./box new-secrets mcp`, then give the agent the new one (in Claude Code on the web, the environment's network secret) | Nothing in the browser |
+| Desktop login | `./box new-secret desktop` | Nothing in the browser |
+| MCP login | `./box new-secret mcp`, then give the agent the new one (in Claude Code on the web, the environment's network secret) | Nothing in the browser |
 | Tunnel credentials, or a leak suspected | `./box new-tunnel` (one Cloudflare sign-in) | Old tunnel deleted; same address; the agent's settings unchanged |
-| The folder | Get the box again, copy `.env.example` to `.env`, set the same `BOX_NAME` and `BOX_HOSTNAME`, run `./box setup` | Finds the volumes: the same browser and tunnel; new logins. Add accounts' MCP servers again with `./box accounts add` |
-| The `<name>-accounts` volume | `./box accounts add` and `./box accounts auth` for each account | Nothing in the browser |
+| The folder | Get the box again, copy `.env.example` to `.env`, set the same `BOX_NAME` and `BOX_HOSTNAME`, run `./box setup` | Finds the volumes: the same browser and tunnel; new logins. Add accounts' MCP servers again with `./box account add` |
+| The `<name>-accounts` volume | `./box account add` and `./box account auth` for each account | Nothing in the browser |
 | The profile volume | Sign in to the accounts again | A new browser to Google |
 
 ## If something goes wrong
@@ -289,14 +298,14 @@ Start with `./box status`, then `./box logs`.
 | The agent's browser tools fail to connect | The computer is asleep or off, Docker is not running, or agent access is off (`/box/agent` or `./box agent on`). |
 | A blank window with only a back arrow, after *Add profile* or signing in to Chromium itself | Turn agent access off (and later on) to restart Chromium, then sign in on the website instead (Install, step 7). `./box update` brings the version that turns that option off. |
 | Google asks to verify, or refuses a sign-in | Sign in with agent access off, from the computer's usual network. |
-| An agent session does not show a new account's or service's tools | Claude Code reads `.mcp.json` only when a session starts. Add the entries from `./box handoff` to the agent's `.mcp.json`, then start a new session. In a cloud session, the new session must start from a branch that has them, usually the default branch once merged. |
-| An account's calls answer "The browser box cannot use the google account…" | The account is not approved, its approval ended, or it does not cover that service. Run the `./box accounts auth` command the message names. |
+| An agent session does not show a new account's or service's tools | Claude Code reads `.mcp.json` only when a session starts. Ask the agent to call `box_status` and update `.mcp.json` from it, then start a new session. In a cloud session, the new session must start from a branch that has them, usually the default branch once merged. |
+| An account's calls answer "The browser box cannot use the google account…" | The account is not approved, its approval ended, or it does not cover that service. Run the `./box account auth` command the message names. |
 
 ## Removing a box
 
 This deletes the box's sign-ins for good.
 
-1. In the box's folder, for each account with MCP servers: `./box accounts remove google EMAIL`, which ends its sign-in at Google. Then delete each OAuth client, or its project, in Google Cloud console.
+1. In the box's folder, for each account with MCP servers: `./box account remove google EMAIL`, which ends its sign-in at Google. Then delete each OAuth client, or its project, in Google Cloud console.
 2. `./box down`.
 3. Delete its volumes, where `<name>` is `BOX_NAME` in `.env`: `docker volume rm <name>-profile <name>-tunnel <name>-accounts`.
 4. In the Cloudflare dashboard, delete the tunnel named `<name>` (*Networks → Tunnels*), the DNS record for its address, and its Access applications if you made them.
@@ -335,6 +344,7 @@ The box gives these to the agent itself, as the instructions of its `browser-box
 - Fill forms but stop before submitting a payment, signature, or attestation; a person does that step.
 - At a CAPTCHA, sign-in, "verify it's you" check, or anything only the account owner should do, call `hand_to_person` and wait, rather than trying to get past it.
 - Never ask anyone for a password in the chat.
+- At the start of a session, call `box_status`, compare its entries with `.mcp.json`, and offer any change; then say a new session is needed.
 
 ## Security notes
 
@@ -358,7 +368,7 @@ The box gives these to the agent itself, as the instructions of its `browser-box
 | `root/etc/chromium/policies/managed/browser-box.json` | Turns off Chromium's own sign-in (sync) and *Add profile*; sets the download folder to the files folder |
 | `root/usr/bin/box-agent` | Turns agent access on or off (kept in the profile volume) and restarts Chromium to match |
 | `root/usr/bin/box-clean` | Deletes agent tool output, and with `--files` files-folder files, older than a number of days |
-| `root/usr/local/lib/box/helper.js` | The switch page at `/box/agent`, the `hand_to_person` tool at `/box/mcp`, and the files folder at `/box/files` |
+| `root/usr/local/lib/box/helper.js` | The switch page at `/box/agent`, the `hand_to_person` and `box_status` tools at `/box/mcp`, and the files folder at `/box/files` |
 | `root/etc/caddy/Caddyfile` | Front door: `/mcp`, `/box/mcp`, `/box/files`, `/box/boot-log`, and `/accounts/` need the MCP login, everything else the desktop login, each checked against its hash |
 | `root/custom-cont-init.d/` | Start-up steps: the per-start identity line, the front door's route to the accounts container and its sign-in callback, and the files folder |
 | `root/custom-services.d/` | Runs Caddy, Playwright MCP (only while agent access is on), the helper, and the daily cleanup of agent tool output |

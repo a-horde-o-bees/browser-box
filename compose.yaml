@@ -53,7 +53,7 @@ services:
     depends_on:
       - browser
 
-  # Started only when COMPOSE_PROFILES includes accounts (./box accounts
+  # Started only when COMPOSE_PROFILES includes accounts (./box account
   # add does this): forwards each account's MCP calls to its provider with
   # that account's token. Reached only through the browser container's
   # front door, never a port of its own.

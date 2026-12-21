@@ -5,11 +5,12 @@ account's own MCP servers.
     serve                          forward /accounts/<provider>/<account>/<service>
                                    to that service's MCP server with the account's
                                    token, and finish sign-ins at /oauth/callback
-    status                         one line per account in BOX_ACCOUNTS
+    status                         one line per account in BOX_ACCOUNTS (also
+                                   served as JSON at GET /status, to the box)
     client-set PROVIDER ACCOUNT    install an OAuth client for the account; reads
                                    the client ID and the secret, one line each
-    client-use PROVIDER ACCOUNT ID use a client that is already installed
-    clients                        the installed clients' IDs
+    sign-out PROVIDER ACCOUNT      revoke the sign-in at the provider and forget it,
+                                   keeping the client
     auth-url PROVIDER ACCOUNT      print the provider's approval link
     remove PROVIDER ACCOUNT        revoke the sign-in at the provider and delete it
 
@@ -47,11 +48,10 @@ TEST_UPSTREAM = os.environ.get("BOX_ACCOUNTS_TEST_UPSTREAM", "").rstrip("/")
 MAX_BODY = 64 * 1024 * 1024
 PENDING_SECONDS = 600
 
-GOOGLE = "https://www.googleapis.com/auth/"
-# Per provider: how to sign in, and where each service's MCP server is and
-# which access it needs. Google's lists are from its guide, "Configure Google
-# Workspace MCP servers". Another provider is another entry here plus, if it
-# does not sign in the way Google does, its own sign-in code.
+# Per provider: how to sign in, and where each service's MCP server is.
+# Which access each server needs is read from the server itself, when the
+# owner approves (see scopes_for). Another provider is another entry here
+# plus, if it does not sign in the way Google does, its own sign-in code.
 PROVIDERS = {
     "google": {
         "auth": "https://accounts.google.com/o/oauth2/v2/auth",
@@ -59,20 +59,18 @@ PROVIDERS = {
         "revoke": "https://oauth2.googleapis.com/revoke",
         "identity": ["openid", "email"],
         "client_id": r"^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$",
+        # Google's generally available Workspace MCP servers, from "Google
+        # Workspace MCP server tools".
         "services": {
-            "drive": ("https://drivemcp.googleapis.com/mcp/v1", ["drive.readonly", "drive.file"]),
-            "docs": ("https://docsmcp.googleapis.com/mcp/v1",
-                     ["drive.readonly", "drive.file", "documents.readonly", "documents"]),
-            "sheets": ("https://sheetsmcp.googleapis.com/mcp/v1",
-                       ["drive.readonly", "drive.file", "spreadsheets.readonly", "spreadsheets"]),
-            "slides": ("https://slidesmcp.googleapis.com/mcp/v1",
-                       ["drive.readonly", "drive.file", "presentations.readonly", "presentations"]),
-            "gmail": ("https://gmailmcp.googleapis.com/mcp/v1",
-                      ["gmail.readonly", "gmail.compose", "gmail.modify", "gmail.settings.basic"]),
-            "calendar": ("https://calendarmcp.googleapis.com/mcp/v1",
-                         ["calendar.calendarlist.readonly", "calendar.events.freebusy",
-                          "calendar.events.readonly", "calendar.events"]),
-            "tasks": ("https://tasksmcp.googleapis.com/mcp/v1", ["tasks.readonly", "tasks"]),
+            "drive": "https://drivemcp.googleapis.com/mcp/v1",
+            "docs": "https://docsmcp.googleapis.com/mcp/v1",
+            "sheets": "https://sheetsmcp.googleapis.com/mcp/v1",
+            "slides": "https://slidesmcp.googleapis.com/mcp/v1",
+            "gmail": "https://gmailmcp.googleapis.com/mcp/v1",
+            "calendar": "https://calendarmcp.googleapis.com/mcp/v1",
+            "tasks": "https://tasksmcp.googleapis.com/mcp/v1",
+            "chat": "https://chatmcp.googleapis.com/mcp/v1",
+            "people": "https://people.googleapis.com/mcp/v1",
         },
     },
 }
@@ -98,7 +96,8 @@ def log(text):
 def configured():
     """BOX_ACCOUNTS as {(provider, account): [service, ...]}.
 
-    Entries are provider/account/service+service, separated by commas.
+    Entries are provider/account/service+service, separated by commas; an
+    account whose services are not chosen yet has "-" for them.
     """
     found = {}
     for entry in os.environ.get("BOX_ACCOUNTS", "").split(","):
@@ -108,7 +107,7 @@ def configured():
                 log('Skipping "%s" in BOX_ACCOUNTS: not provider/account/services.' % entry.strip())
             continue
         services = [s for s in parts[2].split("+") if s in PROVIDERS[parts[0]]["services"]]
-        if services:
+        if services or parts[2] in ("", "-"):
             found[(parts[0], parts[1].lower())] = services
     return found
 
@@ -149,18 +148,40 @@ def address(provider, kind):
     return PROVIDERS[provider][kind]
 
 
+def service_address(provider, service):
+    if TEST_UPSTREAM:
+        return TEST_UPSTREAM + "/mcp/" + service
+    return PROVIDERS[provider]["services"][service]
+
+
 def scopes_for(provider, services):
-    wanted = list(PROVIDERS[provider]["identity"])
+    """{service: [scope, ...]}: every access each service's MCP server
+    accepts, as it says itself in its protected resource metadata (the MCP
+    standard's way for a server to say how to sign in to it). The box asks
+    for all of it and limits nothing."""
+    wanted = {}
     for service in services:
-        for scope in PROVIDERS[provider]["services"][service][1]:
-            if GOOGLE + scope not in wanted:
-                wanted.append(GOOGLE + scope)
+        target = urllib.parse.urlparse(service_address(provider, service))
+        url = "%s://%s/.well-known/oauth-protected-resource%s" % (target.scheme, target.netloc, target.path)
+        try:
+            with urllib.request.urlopen(url, timeout=30) as reply:
+                wanted[service] = list(json.loads(reply.read())["scopes_supported"])
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise SystemExit("Could not read which access the %s server needs, at %s: %s" % (service, url, e))
     return wanted
 
 
-def missing_scopes(provider, account, services):
-    granted = read_json(account_file(provider, account)).get("scopes", [])
-    return [s for s in scopes_for(provider, services) if s not in granted and s not in PROVIDERS[provider]["identity"]]
+def unapproved(provider, account, services):
+    """The services whose access the account's approval does not cover."""
+    stored = read_json(account_file(provider, account))
+    if not stored.get("refresh_token"):
+        return list(services)
+    requested = stored.get("requested")
+    if requested is None:
+        # Approved before the box read access from the servers: kept as is.
+        return []
+    granted = set(stored.get("scopes", []))
+    return [s for s in services if s not in requested or not set(requested[s]) <= granted]
 
 
 def post_form(url, fields):
@@ -233,9 +254,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if urllib.parse.urlparse(self.path).path == "/oauth/callback":
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/oauth/callback":
             return self.finish_sign_in()
+        if path == "/status":
+            return self.send_states()
         self.forward()
+
+    def send_states(self):
+        """The accounts and whether each is approved, for the box's box_status
+        tool. Like forwarding, only for requests the box itself marked."""
+        if self.headers.get("X-Box-Front") != "1":
+            return self.plain(403, "Only the box's front door is served here.\n")
+        self.plain(200, json.dumps([{"provider": p, "account": a, "services": s, "state": st}
+                                    for p, a, s, st, _ in states()]), "application/json")
 
     def do_POST(self):
         self.forward()
@@ -246,7 +278,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def refuse(self, body, provider, account, why):
         """Tells the caller the owner must act, as an MCP error when the request was one."""
         message = ("The browser box cannot use the %s account %s: %s. Its owner approves it on the box's computer "
-                   "with: ./box accounts auth %s %s" % (provider, account, why, provider, account))
+                   "with: ./box account auth %s %s" % (provider, account, why, provider, account))
         try:
             request_id = json.loads(body).get("id")
         except (ValueError, AttributeError):
@@ -301,16 +333,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.plain(404, "No such address. Account servers are at /accounts/<provider>/<account>/<service>.\n")
         provider, account, service = parts[1], urllib.parse.unquote(parts[2]).lower(), parts[3]
         if service not in self.accounts.get((provider, account), []):
-            return self.plain(404, "This box has no %s server for the %s account %s.\n" % (service, provider, account))
+            return self.plain(404, "This box has no %s server for the %s account %s. If .mcp.json lists this address, "
+                                   "remove that entry; the box_status tool lists the servers the box has.\n" % (service, provider, account))
         label = "%s/%s/%s" % (provider, account, service)
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_BODY:
             return self.plain(413, "Request too large.\n")
         body = self.rfile.read(length) if length else b""
-        if missing_scopes(provider, account, [service]):
+        if unapproved(provider, account, [service]):
             return self.refuse(body, provider, account, "not approved yet for " + service)
 
-        upstream = TEST_UPSTREAM + "/mcp/" + service if TEST_UPSTREAM else PROVIDERS[provider]["services"][service][0]
+        upstream = service_address(provider, service)
         target = urllib.parse.urlparse(upstream)
         headers = {k: v for k, v in self.headers.items() if k.lower() in REQUEST_HEADERS or k.lower().startswith(REQUEST_HEADER_PREFIX)}
         reply = None
@@ -374,10 +407,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
         if not pending or time.time() - pending.get("made", 0) > PENDING_SECONDS:
             return self.plain(400, "This approval link is not one the box is waiting for, or it is over ten minutes old. "
-                                   "Run ./box accounts auth again.\n")
+                                   "Run ./box account auth again.\n")
         provider, account = pending["provider"], pending["account"]
         if "code" not in query:
-            return self.plain(400, "Nothing was approved for %s (%s). To try again, run ./box accounts auth %s %s\n"
+            return self.plain(400, "Nothing was approved for %s (%s). To try again, run ./box account auth %s %s\n"
                               % (account, query.get("error", "no code"), provider, account))
         client = read_json(client_file(pending["client_id"]))
         status, reply = post_form(address(provider, "token"), {
@@ -386,7 +419,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "code_verifier": pending["verifier"]})
         if status != 200 or not reply.get("refresh_token"):
             log("%s/%s sign-in failed: %s %s" % (provider, account, status, reply.get("error", "no refresh token")))
-            return self.plain(502, "The provider did not complete the approval (%s). Run ./box accounts auth %s %s again.\n"
+            return self.plain(502, "The provider did not complete the approval (%s). Run ./box account auth %s %s again.\n"
                               % (reply.get("error", status), provider, account))
         # The approval must be for the account it was asked for. The id token
         # came straight from the provider, so its claims are read as they are.
@@ -397,11 +430,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             approved_as = ""
         if approved_as != account:
             post_form(address(provider, "revoke"), {"token": reply["refresh_token"]})
-            return self.plain(400, "That approval was given as %s, not %s, so it was not kept. Run ./box accounts auth %s %s "
+            return self.plain(400, "That approval was given as %s, not %s, so it was not kept. Run ./box account auth %s %s "
                                    "again and choose %s.\n" % (approved_as or "another account", account, provider, account, account))
         write_json(account_file(provider, account), {
             "client_id": pending["client_id"], "refresh_token": reply["refresh_token"],
-            "scopes": reply.get("scope", "").split(), "approved": int(time.time())})
+            "requested": pending.get("requested", {}), "scopes": reply.get("scope", "").split(),
+            "approved": int(time.time())})
         tokens.pop((provider, account), None)
         log("%s/%s approved" % (provider, account))
         self.plain(200, "Approved: the box can now act as %s. You can close this tab.\n" % account)
@@ -410,7 +444,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def serve():
     Handler.accounts = configured()
     if not Handler.accounts:
-        log("BOX_ACCOUNTS names no accounts; nothing to forward. Add one with ./box accounts add.")
+        log("BOX_ACCOUNTS names no accounts; nothing to forward. Add one with ./box account add.")
     for (provider, account), services in sorted(Handler.accounts.items()):
         log("%s account %s: %s" % (provider, account, ", ".join(services)))
     http.server.ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
@@ -448,23 +482,20 @@ def client_use(provider, account, client_id):
     print(client_id)
 
 
-def clients():
-    try:
-        for name in sorted(os.listdir(os.path.join(DATA, "clients"))):
-            if name.endswith(".json"):
-                print(name[:-5])
-    except OSError:
-        pass
-
-
 def auth_url(provider, account):
     provider, account = known(provider, account)
     services = configured().get((provider, account))
-    if not services:
+    if services is None:
         raise SystemExit("%s is not one of this box's %s accounts." % (account, provider))
+    if not services:
+        raise SystemExit("No services chosen for %s yet." % account)
     stored = read_json(account_file(provider, account))
     if not read_json(client_file(stored.get("client_id", "-"))):
         raise SystemExit("No OAuth client for %s yet." % account)
+    requested = scopes_for(provider, services)
+    scopes = list(PROVIDERS[provider]["identity"])
+    for service in services:
+        scopes += [scope for scope in requested[service] if scope not in scopes]
     verifier = secrets.token_urlsafe(64)
     state = secrets.token_urlsafe(32)
     folder = os.path.join(DATA, "pending")
@@ -474,36 +505,61 @@ def auth_url(provider, account):
             os.remove(os.path.join(folder, name))
     write_json(os.path.join(folder, state + ".json"), {
         "provider": provider, "account": account, "client_id": stored["client_id"],
-        "verifier": verifier, "made": int(time.time())})
+        "requested": requested, "verifier": verifier, "made": int(time.time())})
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     print(PROVIDERS[provider]["auth"] + "?" + urllib.parse.urlencode({
         "client_id": stored["client_id"], "redirect_uri": REDIRECT, "response_type": "code",
-        "scope": " ".join(scopes_for(provider, services)), "state": state, "code_challenge": challenge,
+        "scope": " ".join(scopes), "state": state, "code_challenge": challenge,
         "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent", "login_hint": account}))
 
 
-def status():
+def states():
+    """Each configured account: provider, account, services, state, client ID."""
+    rows = []
     for (provider, account), services in sorted(configured().items()):
         stored = read_json(account_file(provider, account))
         if not read_json(client_file(stored.get("client_id", "-"))):
             state = "no-client"
+        elif not services:
+            state = "no-services"
         elif not stored.get("refresh_token"):
             state = "not-approved"
-        elif missing_scopes(provider, account, services):
+        elif unapproved(provider, account, services):
             state = "approve-again"
         else:
             state = "approved"
-        print(provider, account, "+".join(services), state, stored.get("client_id", "-"))
+        rows.append((provider, account, services, state, stored.get("client_id", "-")))
+    return rows
 
 
-def remove(provider, account):
-    provider, account = known(provider, account)
-    stored = read_json(account_file(provider, account))
+def status():
+    for provider, account, services, state, client_id in states():
+        print(provider, account, "+".join(services) or "-", state, client_id)
+
+
+def end_sign_in(provider, account, stored):
+    """Revokes the account's sign-in at the provider, if it has one, and says so."""
     if stored.get("refresh_token"):
         code, _ = post_form(address(provider, "revoke"), {"token": stored["refresh_token"]})
         print("revoked" if code == 200 else "not-revoked")
     else:
         print("no-sign-in")
+
+
+def sign_out(provider, account):
+    """Ends the account's sign-in, at the provider and here, and keeps its client:
+    done before each new approval, so access to services no longer chosen ends."""
+    provider, account = known(provider, account)
+    stored = read_json(account_file(provider, account))
+    end_sign_in(provider, account, stored)
+    if stored.get("client_id"):
+        write_json(account_file(provider, account), {"client_id": stored["client_id"]})
+
+
+def remove(provider, account):
+    provider, account = known(provider, account)
+    stored = read_json(account_file(provider, account))
+    end_sign_in(provider, account, stored)
     try:
         os.remove(account_file(provider, account))
     except OSError:
@@ -525,8 +581,8 @@ def remove(provider, account):
             pass
 
 
-COMMANDS = {"serve": serve, "status": status, "clients": clients, "client-set": client_set,
-            "client-use": client_use, "auth-url": auth_url, "remove": remove}
+COMMANDS = {"serve": serve, "status": status, "client-set": client_set,
+            "sign-out": sign_out, "auth-url": auth_url, "remove": remove}
 
 if __name__ == "__main__":
     command = COMMANDS.get(sys.argv[1] if len(sys.argv) > 1 else "serve")
