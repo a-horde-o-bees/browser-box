@@ -35,7 +35,7 @@ if [ "$1" = off ]; then touch "${DIR}/agent-off"; else rm -f "${DIR}/agent-off";
 # close; wrapped-chromium sees the marker and starts it again.
 touch "${DIR}/relaunch-chromium"
 for pid in $(pgrep -x chromium || true); do
-  if ! tr '\0' ' ' 2>/dev/null < "/proc/${pid}/cmdline" | grep -q -- '--type='; then
+  if ! grep -q -- '--type=' <<<"$(tr '\0' ' ' 2>/dev/null < "/proc/${pid}/cmdline")"; then
     kill -TERM "${pid}" 2>/dev/null || true
   fi
 done
