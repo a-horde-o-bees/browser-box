@@ -754,11 +754,10 @@ terminal) and gives the approval link; run it again to change them."
 # account in lower case.
 accounts_args() {
   local provider="${1:-}" account
-  case " ${ACCOUNT_PROVIDERS} " in
-    *" ${provider} "*) ;;
+  case "${provider}" in
     *@*) die "Name the provider before the account: google ${provider}. Providers: ${ACCOUNT_PROVIDERS}." ;;
-    *) accounts_usage ;;
   esac
+  case " ${ACCOUNT_PROVIDERS} " in *" ${provider} "*) ;; *) accounts_usage ;; esac
   account="$(printf '%s' "${2:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
   [[ "${account}" =~ ^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z0-9-]+$ ]] \
     || die "\"${2:-}\" is not an email address. A Google account is named by its email address."
