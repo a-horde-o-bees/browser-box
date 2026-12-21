@@ -989,7 +989,7 @@ install_package() {
 }
 
 cmd_update() {
-  local tmp
+  local tmp have newest
   need_env
   need_docker
   ensure_accounts_volume
@@ -1001,6 +1001,14 @@ cmd_update() {
     tmp="$(mktemp -d)"
     curl -fsSL -o "${tmp}/browser-box.tar.gz" "${RELEASE_URL}" \
       || die "Could not download ${RELEASE_URL}. Download it yourself and run: ./box update path/to/browser-box.tar.gz"
+    have="$(release_get commit)"
+    newest="$(tar -xzOf "${tmp}/browser-box.tar.gz" browser-box/box-release 2>/dev/null \
+      | awk -F= '$1=="commit" { print $2 }')"
+    if [ -n "${have}" ] && [ "${have}" = "${newest}" ]; then
+      rm -rf "${tmp}"
+      info "Already up to date: ${have:0:7}, packaged $(release_get packaged)."
+      return 0
+    fi
     install_package "${tmp}/browser-box.tar.gz"
     rm -rf "${tmp}"
   fi
