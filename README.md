@@ -162,12 +162,12 @@ To add a Google account:
    ```
 
    The first account restarts the browser once, which reopens its tabs.
-2. **Make its project and OAuth client,** when the command asks. Each account gets its own Google Cloud project and client, so it has its own daily limit and its own name on Google's approval page. Use your own browser, not the box's: agents can read the box's screen. Sign in to Google as that account; if a page shows another, switch with the picture at the top right. The command gives the names to use, made from the box's name and the part of the address before the `@`, such as `browserbox-nkcc-admin` for `admin@…` in the box `nkcc`.
-   1. **Create the project** at [`console.cloud.google.com/projectcreate`](https://console.cloud.google.com/projectcreate), named `browserbox-<box>-<account>`. Leave *Organization* and *Location* as Google fills them in: the account's Google Workspace organization, or *No organization* for a Gmail account. Google allows 30 characters, so the command shortens longer names.
-   2. **Create the client** at the [Google OAuth client page](#addresses). *Select Project:* that project. *Application type:* Desktop app. *Name:* `browserbox-<box>`. Keep *Use this client for an AI-powered agent*, agree to the policy, and create it.
+2. **Make its OAuth client,** when the command asks. Each account gets its own client, in a new Google Cloud project of its own, so it has its own daily limit. Use your own browser, not the box's: agents can read the box's screen. Sign in to Google as that account; if a page shows another, switch with the picture at the top right.
+   1. **Open the [Google OAuth client page](#addresses),** the link the command shows.
+   2. **Create the client.** *Select Project:* Create a new project; Google names it `personal-mode-app`, and its approval page in step 3 shows that name. *Application type:* Desktop app. *Name:* the one the command gives, `browserbox-<box>-<account>`, such as `browserbox-nkcc-admin` for `admin@…` in the box `nkcc`, so the client says what it serves in Google Cloud console. Keep *Use this client for an AI-powered agent*, agree to the policy, and create it.
    3. **Paste its ID and secret** at the prompt. Google shows the secret only then. It shows in the terminal as you paste it, goes into the `<name>-accounts` volume only, and no file holding it is left in the box's folder.
 
-   The client serves only the account that made it. To replace a client pasted wrongly, remove the account and add it again. To rename what Google's approval page shows, edit the project's *Google Auth Platform → Branding*.
+   The client serves only the account that made it. To replace a client pasted wrongly, remove the account and add it again.
 3. **Choose its services and approve them.** The account must be signed in to Google in the box's browser (Install, step 7). Then
 
    ```bash
@@ -208,9 +208,8 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | Address | What it is for |
 |---|---|
 | `https://github.com/a-horde-o-bees/browser-box/releases/latest/download/browser-box.tar.gz` | The newest box package |
-| `https://console.cloud.google.com/projectcreate` | Create a Google Cloud project, one per account, before making its client |
 | `https://console.cloud.google.com/cloud-resource-manager` | Your Google Cloud projects, to find or delete one |
-| `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true` | Google OAuth client page: make an account's client (Account MCP servers, step 2), in the account's project, made first. Open it signed in as that account. It turns on the Workspace, Workspace MCP and Tasks MCP APIs, selects *Desktop app* and *Use this client for an AI-powered agent*, and asks for the project. It makes a new client each time |
+| `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true` | Google OAuth client page: make an account's client (Account MCP servers, step 2), with a new project. Open it signed in as that account. It turns on the Workspace, Workspace MCP and Tasks MCP APIs and selects *Desktop app* and *Use this client for an AI-powered agent*. It makes a new client each time |
 | `https://console.cloud.google.com/auth/clients` | The project's OAuth clients, to delete one |
 | `https://console.cloud.google.com/auth/branding` | The project's app name, which Google's approval page shows |
 | `https://myaccount.google.com/connections` | The apps an account has approved, to end a box's sign-in by hand when `./box account remove` says Google did not confirm it |

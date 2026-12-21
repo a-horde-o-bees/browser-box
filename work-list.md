@@ -61,7 +61,7 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 - One exception: when the account is not approved or its token is refused, the caller gets a plain message naming the `./box account auth` command, not the provider's sign-in challenge.
 - The container forwards only requests the front door marked, so a web page in the box's browser cannot use it directly.
 - Sign-in happens in the box's browser, finishes at the box's localhost, and is kept only if it was given as the account asked for.
-- One Google Cloud project and client per account, named `browserbox-<box>-<account>` and `browserbox-<box>`; the command gives the names. Every client is pasted with its secret.
+- One OAuth client per account, made on Google's personal-mode page with a new project (Google names it `personal-mode-app`), the client named `browserbox-<box>-<account>`; the command gives the name. Every client is pasted with its secret.
 - Services are Google's nine generally available Workspace MCP servers. At approval the box reads the access each chosen server accepts from its protected resource metadata and asks for all of it; limits are left to the client's tool rules and Google's approvals.
 - `add` sets up the account and its client only. `auth` asks which services it should have, ends any earlier sign-in at Google, and prints the link for exactly those; running it again changes them. One list: what is approved is what the box serves.
 - Commands: `./box account list`, `add`, `auth`, `remove` (which revokes at Google). `./box update` retires the old Google Workspace settings.
@@ -73,7 +73,6 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 - [ ] See the approval form in a real Claude Code session, cloud and local, and answer it. The nkcc entries are in that repository's `.mcp.json`; a new session there makes one small edit to its work list.
 - [ ] `./box account client google EMAIL`: change an account's OAuth client in place. Today that takes `remove`, which ends the sign-in at Google, then `add`.
 - [ ] Try Chat and People with a real account: they may need their APIs turned on in the project, which the client page's link does not do.
-- [ ] Check that Google's approval page shows the name of a project chosen before making the client (the new client steps rely on it), and whether a project made on the client page can be renamed under *Branding*.
 - [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: leave one account approved for 8 days.
 - [ ] What an agent sees when the daily limit runs out (5,000 requests a day per project per product; the limit is per project, and each account has its own project).
 - [ ] Offer Google's reduced address `/mcp/v1self` (fewer tools, fewer approvals) as a per-account choice, or only the full one?
@@ -93,7 +92,7 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 - Through the box, over plain HTTP: Drive listed both shared drives and read a file's details; Docs read a whole document; Sheets started and listed its tools.
 - A Docs replace-text call that matched nothing came back asking for approval, which only an MCP client can show. So edits need the entries in `.mcp.json`, not direct calls.
 - A session loads `.mcp.json` only when it starts, so the first session could not use the servers it had just added. The README and `./box account add` now say so, and the box's `box_status` tool now tells each session what `.mcp.json` should hold.
-- Google's client page, with *Create a new project*, names the project `personal-mode-app` and gives no choice; the owner's earlier client ended up in a project named for a test. The client steps now start at the project list.
+- Google's client page, with *Create a new project*, names the project `personal-mode-app` and gives no choice; the owner's earlier client ended up in a project named for a test. The page also does not offer projects made beforehand, so the steps let it make the project and name only the client.
 
 **Prior art (searched 2026-12-19): keep our own forwarder**
 
