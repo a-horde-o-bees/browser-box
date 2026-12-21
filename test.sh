@@ -88,9 +88,15 @@ step "Run ./box the way a person would (local-only, discarded afterwards)"
 sed -e "s/^BOX_NAME=.*/BOX_NAME=${TEST_NAME}/" -e "s/^BOX_LOCAL_PORT=.*/BOX_LOCAL_PORT=${TEST_PORT}/" \
   .env.example > .env
 chmod 600 .env
+# The box's box_status tool, asked inside the box past the login, which
+# this test does not know.
+box_status() {
+  docker exec "${TEST_NAME}-browser-1" curl -s --unix-socket /run/box/helper.sock -X POST http://box/box/mcp \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"box_status"}}'
+}
 ./box setup --local-only </dev/null
 grep -q '^BOX_GUI_HASH=.' .env && grep -q '^BOX_MCP_HASH=.' .env
-grep -q "http://localhost:${TEST_PORT}/mcp" agent-handoff.md && ! grep -q '@[A-Z]' agent-handoff.md
+OUT="$(box_status)"; grep -q "http://localhost:${TEST_PORT}/box/mcp" <<<"${OUT}"
 ./box status
 ./box agent off
 # Captured first: grep -q stops reading early, and pipefail would then
@@ -116,11 +122,12 @@ OUT="$(./box account auth google one@example.com)"; grep -q "^https://.*login_hi
 OUT="$(./box account list)"; grep -q "one@example.com: not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
 OUT="$(./box accounts list)"; grep -q "one@example.com: not approved yet" <<<"${OUT}"  # the earlier name still works
 grep -q '^COMPOSE_PROFILES=accounts$' .env
-grep -q "http://localhost:${TEST_PORT}/accounts/google/one@example.com/drive" agent-handoff.md  # written by account add
+OUT="$(box_status)"; grep -q "http://localhost:${TEST_PORT}/accounts/google/one@example.com/drive" <<<"${OUT}" \
+  && grep -q "one@example.com: drive, docs, sheets; not approved yet" <<<"${OUT}"
 ./box account add google one@example.com gmail </dev/null
 grep -q '^BOX_ACCOUNTS=google/one@example.com/drive+docs+sheets+gmail$' .env
 OUT="$(./box account remove google one@example.com)"; grep -q "Removed one@example.com" <<<"${OUT}"
-if grep -q "/accounts/google/one@example.com/" agent-handoff.md; then echo "FAIL: agent-handoff.md still lists a removed account"; exit 1; fi
+OUT="$(box_status)"; if grep -q "/accounts/google/one@example.com/" <<<"${OUT}"; then echo "FAIL: box_status still lists a removed account"; exit 1; fi
 grep -q '^BOX_ACCOUNTS=$' .env && grep -q '^COMPOSE_PROFILES=$' .env
 # A box from before account MCP servers: its old setting is cleared on update.
 echo 'BOX_GWS_ACCOUNTS=old@example.com' >> .env
@@ -135,7 +142,7 @@ SQUATTER=$!
 sleep 1
 OUT="$(./box up)"; kill "${SQUATTER}"
 grep -q "now opens at http://localhost:$((TEST_PORT + 1))" <<<"${OUT}" && grep -q "^BOX_LOCAL_PORT=$((TEST_PORT + 1))\$" .env
-grep -q "http://localhost:$((TEST_PORT + 1))/mcp" agent-handoff.md
+OUT="$(box_status)"; grep -q "http://localhost:$((TEST_PORT + 1))/mcp" <<<"${OUT}"
 STATUS="$(./box status)"; grep -q "Local front door:  http://localhost:$((TEST_PORT + 1)) 401" <<<"${STATUS}"
 ./box down
 

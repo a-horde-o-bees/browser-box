@@ -3,8 +3,9 @@
 // login first:
 //   /box/agent  people (desktop login): a page that turns agent access
 //               on or off, made for a phone
-//   /box/mcp    agents (MCP login): an MCP server with one tool,
-//               hand_to_person, and the rules for using the box
+//   /box/mcp    agents (MCP login): an MCP server with the rules for using
+//               the box and two tools: hand_to_person, and box_status, the
+//               box's accounts and the .mcp.json entries it expects
 //   /box/files  agents (MCP login): list, download, upload, and delete
 //               files in the folder the browser downloads to and uploads from
 // Usage: node helper.js <socket path>
@@ -23,6 +24,10 @@ const CDP = process.env.BOX_CDP || 'http://127.0.0.1:9222';
 const HOST = process.env.BOX_HOSTNAME || 'none';
 const PORT = process.env.BOX_LOCAL_PORT || '8080';
 const MAX_BODY = 1024 * 1024;
+// The account servers: "provider/account/service+service", comma-separated,
+// and the accounts container that knows whether each is approved.
+const ACCOUNTS = process.env.BOX_ACCOUNTS || '';
+const ACCOUNTS_STATUS = `http://${process.env.BOX_ACCOUNTS_UPSTREAM || 'accounts'}:8701/status`;
 // Inside Playwright MCP's output folder, the only place its browser_file_upload
 // takes files from; Chromium's download folder by policy.
 const FILES = process.env.BOX_FILES_DIR || '/config/box/mcp-output/files';
@@ -135,6 +140,8 @@ const INSTRUCTIONS = `This browser box is a persistent Chromium signed in to rea
 - When a site shows a CAPTCHA, a sign-in, a "verify it's you" check, or anything else only the account owner should do, do not try to get past it. Call hand_to_person, give the person the link it returns, and wait until they say they are done.
 - Never ask anyone for a password in the chat.
 
+Setup: at the start of a session that uses this box, call box_status once. It lists the .mcp.json entries the box expects, including one per account and service, and whether each account is approved. Compare them with the repository's .mcp.json by address. If any differ, tell the person what differs and offer to change .mcp.json; make the change only with their go-ahead. MCP servers load only when a session starts, so after a change tell them a new session is needed to use it; in a cloud session, the change must also be on the branch the new session starts from, usually the default branch once merged.
+
 Files: the browser saves downloads to ${FILES}, and browser_file_upload takes files from there. ${boxLink()}box/files moves files between you and that folder, with the same login as this server: GET /box/files lists them (with the path to give browser_file_upload), GET or PUT /box/files/NAME downloads or uploads one (NAME URL-encoded, no slashes, up to ${FILES_MAX / 1024 / 1024} MB), DELETE /box/files/NAME removes it.`;
 
 const TOOLS = [{
@@ -151,7 +158,73 @@ const TOOLS = [{
     additionalProperties: false,
   },
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+}, {
+  name: 'box_status',
+  title: 'The box\'s setup',
+  description: 'The box\'s address, whether agent access is on, its accounts and whether each is approved, and the exact .mcp.json entries the box expects. Call it at the start of a session to check .mcp.json, and whenever an account call is refused.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 }];
+
+// "google/me@example.com/drive+docs,..." as [{ provider, account, services }].
+function accountList() {
+  return ACCOUNTS.split(',').map((e) => e.replace(/\s/g, '').split('/')).filter((p) => p.length === 3 && p[0] && p[1] && p[2])
+    .map(([provider, account, services]) => ({ provider, account: account.toLowerCase(), services: services.split('+').filter(Boolean) }));
+}
+
+async function accountStates() {
+  const r = await fetch(ACCOUNTS_STATUS, { headers: { 'X-Box-Front': '1' }, signal: AbortSignal.timeout(5000) });
+  if (!r.ok) throw new Error(`answered ${r.status}`);
+  const states = {};
+  for (const a of await r.json()) states[`${a.provider}/${a.account}`] = a.state;
+  return states;
+}
+
+const STATE_TEXT = {
+  approved: 'approved',
+  'not-approved': 'not approved yet',
+  'approve-again': 'needs approving again for a service added since',
+  'no-client': 'has no OAuth client yet',
+};
+
+async function boxStatus() {
+  const base = boxLink().replace(/\/$/, '');
+  const accounts = accountList();
+  let states = {};
+  let statesNote = '';
+  if (accounts.length) {
+    try { states = await accountStates(); } catch (e) {
+      statesNote = `\n(The accounts container did not answer (${e.message}), so approvals are unknown; the owner checks ./box status.)`;
+    }
+  }
+  const entries = { 'browser-box': `${base}/mcp`, 'browser-box-person': `${base}/box/mcp` };
+  const lines = [];
+  for (const a of accounts) {
+    const state = states[`${a.provider}/${a.account}`];
+    const fix = state && state !== 'approved' ? ` The owner runs, on the box's computer: ./box account ${state === 'no-client' ? 'add' : 'auth'} ${a.provider} ${a.account}` : '';
+    lines.push(`- ${a.provider} ${a.account}: ${a.services.join(', ')}; ${STATE_TEXT[state] || 'approval unknown'}.${fix}`);
+    for (const service of a.services) {
+      entries[`${service}-${a.account.replace(/[^a-z0-9]/g, '-')}`] = `${base}/accounts/${a.provider}/${a.account}/${service}`;
+    }
+  }
+  const mcp = { mcpServers: Object.fromEntries(Object.entries(entries).map(([k, url]) => [k, { type: 'http', url }])) };
+  const login = HOST === 'none'
+    ? 'Each entry also needs "headers": { "Authorization": "Basic ${BROWSER_BOX_AUTH}" }, with the MCP login in that environment variable, set outside the repository.'
+    : `In Claude Code on the web the MCP login is the environment's network secret for ${HOST}, so the entries need no headers. Other clients add "headers": { "Authorization": "Basic \${BROWSER_BOX_AUTH}" }, with the login in that environment variable, set outside the repository.`;
+  return {
+    content: [{
+      type: 'text',
+      text: `Box: ${base}${HOST === 'none' ? ' (reachable only on its own computer)' : ''}
+Agent access: ${accessOn() ? 'on' : 'off: the browser, files, and account servers refuse agents until the owner turns it on at /box/agent'}
+Accounts:${accounts.length ? `\n${lines.join('\n')}` : ' none'}${statesNote}
+
+The .mcp.json entries this box expects. Compare by address; the names are suggestions, and existing names can stay. Entries for this box's address that are not listed here are for servers it no longer has.
+${JSON.stringify(mcp, null, 2)}
+
+${login} If the repository is public, keep the address out of it: write each URL as \${BROWSER_BOX_URL}/... and set BROWSER_BOX_URL=${base} in the environment's variables.`,
+    }],
+  };
+}
 
 async function bringToFront(want) {
   const list = await (await fetch(`${CDP}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
@@ -196,7 +269,7 @@ async function rpc(msg) {
       return ok({
         protocolVersion: VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : VERSIONS[1],
         capabilities: { tools: {} },
-        serverInfo: { name: 'browser-box-person', version: '1' },
+        serverInfo: { name: 'browser-box-person', version: '2' },
         instructions: INSTRUCTIONS,
       });
     case 'ping':
@@ -204,10 +277,9 @@ async function rpc(msg) {
     case 'tools/list':
       return ok({ tools: TOOLS });
     case 'tools/call':
-      if (params.name !== 'hand_to_person') {
-        return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `Unknown tool: ${params.name}` } };
-      }
-      return ok(await handToPerson(params.arguments || {}));
+      if (params.name === 'hand_to_person') return ok(await handToPerson(params.arguments || {}));
+      if (params.name === 'box_status') return ok(await boxStatus());
+      return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `Unknown tool: ${params.name}` } };
     default:
       return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } };
   }

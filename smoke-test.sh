@@ -4,7 +4,8 @@
 #  - the web desktop answers with its login, checked against a hash,
 #  - the agent endpoint reaches the running Chromium (lists its open tab),
 #  - the hand_to_person tool needs the MCP login, brings a tab forward,
-#    and returns the box's link,
+#    and returns the box's link; box_status lists the accounts, their
+#    approvals, and the .mcp.json entries,
 #  - /box/files needs the MCP login, takes a file in and gives it back
 #    unchanged, refuses unsafe names and oversized files, and deletes,
 #  - the switch page needs the desktop login, refuses forms from other
@@ -222,6 +223,15 @@ if [ -n "${ACC_IMAGE}" ]; then
   [ "$(docker exec "${ACC_NAME}" id -u)" = 1000 ] || fail "accounts container runs as root"
   [ "$(docker exec "${ACC_NAME}" stat -c %a /data/google/one@example.com.json)" = 600 ] || fail "the stored sign-in is readable by others"
   pass "an approval finishes at the box's localhost, which reaches only the callback, and only for the account asked for"
+
+  # box_status: the accounts, their approvals, and the .mcp.json entries.
+  OUT="$(curl -s "${H[@]}" -X POST "${URL}/box/mcp" -d '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"box_status"}}')"
+  grep -q 'one@example.com: drive, docs; needs approving again' <<<"${OUT}" || fail "box_status does not show an approval that is short of a service: ${OUT}"
+  grep -q 'two@example.com: drive; has no OAuth client yet' <<<"${OUT}" || fail "box_status does not show an account with no client: ${OUT}"
+  grep -q 'http://localhost:8080/accounts/google/two@example.com/drive' <<<"${OUT}" || fail "box_status does not list an account's entry: ${OUT}"
+  [ "$(docker exec "${NAME}" curl -s -o /dev/null -w '%{http_code}' http://accounts:8701/status)" = 403 ] \
+    || fail "a web page in the box can read the accounts' approvals"
+  pass "box_status lists each account's approval and the .mcp.json entries; the accounts' status is not open to web pages"
 
   OUT="$(acc_call "${DRIVE}" '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"seen"}}')"
   grep -q 'Bearer mock-access' <<<"${OUT}" || fail "the call did not go on with the account's token: ${OUT}"

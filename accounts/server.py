@@ -5,7 +5,8 @@ account's own MCP servers.
     serve                          forward /accounts/<provider>/<account>/<service>
                                    to that service's MCP server with the account's
                                    token, and finish sign-ins at /oauth/callback
-    status                         one line per account in BOX_ACCOUNTS
+    status                         one line per account in BOX_ACCOUNTS (also
+                                   served as JSON at GET /status, to the box)
     client-set PROVIDER ACCOUNT    install an OAuth client for the account; reads
                                    the client ID and the secret, one line each
     auth-url PROVIDER ACCOUNT      print the provider's approval link
@@ -231,9 +232,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if urllib.parse.urlparse(self.path).path == "/oauth/callback":
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/oauth/callback":
             return self.finish_sign_in()
+        if path == "/status":
+            return self.send_states()
         self.forward()
+
+    def send_states(self):
+        """The accounts and whether each is approved, for the box's box_status
+        tool. Like forwarding, only for requests the box itself marked."""
+        if self.headers.get("X-Box-Front") != "1":
+            return self.plain(403, "Only the box's front door is served here.\n")
+        self.plain(200, json.dumps([{"provider": p, "account": a, "services": s, "state": st}
+                                    for p, a, s, st, _ in states()]), "application/json")
 
     def do_POST(self):
         self.forward()
@@ -299,7 +311,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.plain(404, "No such address. Account servers are at /accounts/<provider>/<account>/<service>.\n")
         provider, account, service = parts[1], urllib.parse.unquote(parts[2]).lower(), parts[3]
         if service not in self.accounts.get((provider, account), []):
-            return self.plain(404, "This box has no %s server for the %s account %s.\n" % (service, provider, account))
+            return self.plain(404, "This box has no %s server for the %s account %s. If .mcp.json lists this address, "
+                                   "remove that entry; the box_status tool lists the servers the box has.\n" % (service, provider, account))
         label = "%s/%s/%s" % (provider, account, service)
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_BODY:
@@ -471,7 +484,9 @@ def auth_url(provider, account):
         "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent", "login_hint": account}))
 
 
-def status():
+def states():
+    """Each configured account: provider, account, services, state, client ID."""
+    rows = []
     for (provider, account), services in sorted(configured().items()):
         stored = read_json(account_file(provider, account))
         if not read_json(client_file(stored.get("client_id", "-"))):
@@ -482,7 +497,13 @@ def status():
             state = "approve-again"
         else:
             state = "approved"
-        print(provider, account, "+".join(services), state, stored.get("client_id", "-"))
+        rows.append((provider, account, services, state, stored.get("client_id", "-")))
+    return rows
+
+
+def status():
+    for provider, account, services, state, client_id in states():
+        print(provider, account, "+".join(services), state, client_id)
 
 
 def remove(provider, account):
