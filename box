@@ -16,7 +16,7 @@
 #   ./box logs                    follow the box's logs
 #   ./box clean [DAYS]            delete agent tool output and files-folder
 #                                 files (downloads) older than DAYS days (14)
-#   ./box accounts [add PROVIDER ACCOUNT [SERVICE...] | auth PROVIDER ACCOUNT
+#   ./box account [list | add PROVIDER ACCOUNT [SERVICE...] | auth PROVIDER ACCOUNT
 #                   | remove PROVIDER ACCOUNT]
 #                                 accounts whose own MCP servers agents reach
 #                                 through the box (provider: google): list
@@ -85,7 +85,7 @@ update_profiles() {
   env_set COMPOSE_PROFILES "$(IFS=,; printf '%s' "${p[*]:-}")"
 }
 
-# The accounts volume; empty until ./box accounts add. Made here too so
+# The accounts volume; empty until ./box account add. Made here too so
 # that boxes set up before it existed can start.
 ensure_accounts_volume() {
   docker volume inspect "$(name)-accounts" >/dev/null 2>&1 || docker volume create "$(name)-accounts" >/dev/null
@@ -99,7 +99,7 @@ retire_gws() {
   [ -n "$(env_get BOX_GWS_ACCOUNTS)" ] || grep -q '^COMPOSE_PROFILES=.*gws' "${ENV_FILE}" 2>/dev/null || return 0
   say "Google Workspace has moved"
   info "The Google Workspace server is replaced by a pass-through to Google's own"
-  info "MCP servers. Add each account again: ./box accounts add google EMAIL"
+  info "MCP servers. Add each account again: ./box account add google EMAIL"
   info "The old server's volume is no longer used: docker volume rm $(name)-gws"
   env_set BOX_GWS_ACCOUNTS ""
   update_profiles
@@ -823,9 +823,9 @@ accounts_show() {
   while read -r provider account services state client; do
     case "${state}" in
       approved)      state="approved" ;;
-      approve-again) state="approve again for the services added: ./box accounts auth ${provider} ${account}" ;;
-      not-approved)  state="not approved yet: ./box accounts auth ${provider} ${account}" ;;
-      *)             state="no OAuth client yet: ./box accounts add ${provider} ${account}" ;;
+      approve-again) state="approve again for the services added: ./box account auth ${provider} ${account}" ;;
+      not-approved)  state="not approved yet: ./box account auth ${provider} ${account}" ;;
+      *)             state="no OAuth client yet: ./box account add ${provider} ${account}" ;;
     esac
     printf '  %s account %s: %s\n' "${provider}" "${account}" "${state}"
     for service in ${services//+/ }; do
@@ -838,7 +838,7 @@ accounts_show() {
 box_running() { [ -n "$(compose ps -q browser 2>/dev/null)" ]; }
 
 accounts_usage() {
-  die "Usage: ./box accounts [list | add PROVIDER ACCOUNT [SERVICE...] | auth PROVIDER ACCOUNT | remove PROVIDER ACCOUNT]
+  die "Usage: ./box account [list | add PROVIDER ACCOUNT [SERVICE...] | auth PROVIDER ACCOUNT | remove PROVIDER ACCOUNT]
 Providers: ${ACCOUNT_PROVIDERS}. Google's services: ${GOOGLE_SERVICES} (default: ${GOOGLE_DEFAULT_SERVICES})."
 }
 
@@ -936,7 +936,7 @@ accounts_add() {
   compose --profile accounts build accounts
   if accounts_run status | awk -v p="${provider}" -v a="${account}" '$1==p && $2==a && $4=="no-client" { found=1 } END { exit !found }'; then
     accounts_client "${provider}" "${account}" \
-      || info "No OAuth client yet. Run this again at a terminal to paste one: ./box accounts add ${provider} ${account}"
+      || info "No OAuth client yet. Run this again at a terminal to paste one: ./box account add ${provider} ${account}"
   fi
   # The browser container picks up the route if this is the first account
   # (Chromium restarts and reopens its tabs); the accounts container, the
@@ -946,7 +946,7 @@ accounts_add() {
   for service in ${services//+/ }; do
     info "$(accounts_base)/accounts/${provider}/${account}/${service}"
   done
-  info "Next, approve its access once, in the box: ./box accounts auth ${provider} ${account}"
+  info "Next, approve its access once, in the box: ./box account auth ${provider} ${account}"
   info "Then ./box handoff writes the addresses into agent-handoff.md. Add them to"
   info "the agent's .mcp.json and start a new session: a session loads .mcp.json"
   info "only when it starts."
@@ -955,7 +955,7 @@ accounts_add() {
 accounts_remove() {
   local provider="${1:-}" account rest out
   account="$(accounts_args "$@")"
-  [ -n "$(accounts_services "${provider}" "${account}")" ] || die "${account} is not one of the box's accounts. ./box accounts lists them."
+  [ -n "$(accounts_services "${provider}" "${account}")" ] || die "${account} is not one of the box's accounts. ./box account list shows them."
   out="$(accounts_run remove "${provider}" "${account}" 2>&1 || true)"
   rest="$(accounts_list | awk -v p="${provider}" -v a="${account}" '!($1==p && $2==a)')"
   accounts_save "${rest}"
@@ -983,7 +983,7 @@ accounts_remove() {
 accounts_auth() {
   local provider="${1:-}" account url why
   account="$(accounts_args "$@")"
-  [ -n "$(accounts_services "${provider}" "${account}")" ] || die "${account} is not one of the box's accounts. Add it first: ./box accounts add ${provider} ${account}"
+  [ -n "$(accounts_services "${provider}" "${account}")" ] || die "${account} is not one of the box's accounts. Add it first: ./box account add ${provider} ${account}"
   box_running || die "The box is not running. Start it with ./box up"
   [ -n "$(compose ps -q accounts 2>/dev/null)" ] || die "The accounts container is not running. See ./box logs"
   # The link comes on the command's output; Docker's own progress lines and
@@ -994,7 +994,7 @@ accounts_auth() {
     https://*) rm -f "${why}" ;;
     *) url="$(tail -1 "${why}")"; rm -f "${why}"
        case "${url}" in
-         *"No OAuth client"*) die "No OAuth client for ${account} yet. Run: ./box accounts add ${provider} ${account}" ;;
+         *"No OAuth client"*) die "No OAuth client for ${account} yet. Run: ./box account add ${provider} ${account}" ;;
          *) die "The accounts container gave no approval link. It said: ${url}" ;;
        esac ;;
   esac
@@ -1006,13 +1006,13 @@ accounts_auth() {
   info "going on. Check the access listed and choose Allow. The page then says the"
   info "box can act as ${account}."
   printf '\n%s\n\n' "${url}"
-  info "The link works for ten minutes. Afterwards, ./box accounts shows ${account} as approved."
+  info "The link works for ten minutes. Afterwards, ./box account shows ${account} as approved."
 }
 
-cmd_accounts() {
+cmd_account() {
   need_env; need_docker
   case "${1:-}" in
-    ""|list)  if [ -z "$(accounts_list)" ]; then info "No accounts. Add one: ./box accounts add google EMAIL"; else accounts_show; fi ;;
+    ""|list)  if [ -z "$(accounts_list)" ]; then info "No accounts. Add one: ./box account add google EMAIL"; else accounts_show; fi ;;
     add)      shift; accounts_add "$@" ;;
     auth)     shift; accounts_auth "$@" ;;
     remove)   shift; accounts_remove "$@" ;;
@@ -1070,6 +1070,7 @@ case "${1:-}" in
   logs)        need_env; compose logs -f --tail 100 ;;
   handoff)     need_env; write_handoff; info "Wrote ${DIR}/agent-handoff.md" ;;
   clean)       shift; cmd_clean "$@" ;;
-  accounts)    shift; cmd_accounts "$@" ;;
+  account)     shift; cmd_account "$@" ;;
+  accounts)    shift; cmd_account "$@" ;;  # the earlier name, still accepted
   *)           sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac; exit $?  # on this line: update may replace this file while it runs

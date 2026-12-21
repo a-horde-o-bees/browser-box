@@ -102,23 +102,24 @@ STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
 # Account MCP servers: an account; its made-up OAuth client pasted through
 # a pipe the way a person pastes it at the prompt, after a bad one is
 # refused; its approval page; a service added; removal.
-OUT="$(./box accounts add google One@Example.com </dev/null)"; grep -q "No OAuth client yet" <<<"${OUT}"
-if printf '123-selftest.apps.googleusercontent.com\nnot a secret!\n' | ./box accounts add google one@example.com >/dev/null 2>&1; then
+OUT="$(./box account add google One@Example.com </dev/null)"; grep -q "No OAuth client yet" <<<"${OUT}"
+if printf '123-selftest.apps.googleusercontent.com\nnot a secret!\n' | ./box account add google one@example.com >/dev/null 2>&1; then
   echo "FAIL: a malformed client secret was accepted"; exit 1
 fi
-if ./box accounts add github someone </dev/null >/dev/null 2>&1; then
+if ./box account add github someone </dev/null >/dev/null 2>&1; then
   echo "FAIL: an unknown provider was accepted"; exit 1
 fi
-OUT="$(printf '123-selftest.apps.googleusercontent.com\nGOCSPX-selftest_secret\n' | ./box accounts add google one@example.com 2>&1)"
-if grep -q GOCSPX <<<"${OUT}"; then echo "FAIL: ./box accounts add printed the secret"; exit 1; fi
+OUT="$(printf '123-selftest.apps.googleusercontent.com\nGOCSPX-selftest_secret\n' | ./box account add google one@example.com 2>&1)"
+if grep -q GOCSPX <<<"${OUT}"; then echo "FAIL: ./box account add printed the secret"; exit 1; fi
 docker run --rm --entrypoint sh -v "${TEST_NAME}-accounts:/v" "${TEST_NAME}:local" -c 'f=/v/clients/123-selftest.apps.googleusercontent.com.json; grep -q "GOCSPX-selftest_secret" "$f" && [ "$(stat -c %a "$f")" = 600 ]'
-OUT="$(./box accounts auth google one@example.com)"; grep -q "^https://.*login_hint=one%40example.com" <<<"${OUT}"
-OUT="$(./box accounts)"; grep -q "one@example.com: not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
+OUT="$(./box account auth google one@example.com)"; grep -q "^https://.*login_hint=one%40example.com" <<<"${OUT}"
+OUT="$(./box account list)"; grep -q "one@example.com: not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
+./box accounts list | grep -q "one@example.com: not approved yet"  # the earlier name still works
 grep -q '^COMPOSE_PROFILES=accounts$' .env
 ./box handoff; grep -q "http://localhost:${TEST_PORT}/accounts/google/one@example.com/drive" agent-handoff.md
-./box accounts add google one@example.com gmail </dev/null
+./box account add google one@example.com gmail </dev/null
 grep -q '^BOX_ACCOUNTS=google/one@example.com/drive+docs+sheets+gmail$' .env
-OUT="$(./box accounts remove google one@example.com)"; grep -q "Removed one@example.com" <<<"${OUT}"
+OUT="$(./box account remove google one@example.com)"; grep -q "Removed one@example.com" <<<"${OUT}"
 grep -q '^BOX_ACCOUNTS=$' .env && grep -q '^COMPOSE_PROFILES=$' .env
 # A box from before account MCP servers: its old setting is cleared on update.
 echo 'BOX_GWS_ACCOUNTS=old@example.com' >> .env

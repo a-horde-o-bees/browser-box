@@ -193,7 +193,7 @@ if [ -n "${ACC_IMAGE}" ]; then
     grep -q 'cannot use the google account one@example.com' <<<"${OUT}" && break
     sleep 2
   done
-  grep -q './box accounts auth google one@example.com' <<<"${OUT}" || fail "an account not yet approved does not say so: ${OUT}"
+  grep -q './box account auth google one@example.com' <<<"${OUT}" || fail "an account not yet approved does not say so: ${OUT}"
   [ "$(code "${H[@]}" -X POST -d '{}' "${URL}/accounts/google/three@example.com/drive")" = 404 ] || fail "an account the box does not have is served"
   [ "$(code "${H[@]}" -X POST -d '{}' "${URL}/accounts/google/two@example.com/docs")" = 404 ] || fail "a service the account does not have is served"
   pass "account servers need the MCP login, and say when an account is not approved"

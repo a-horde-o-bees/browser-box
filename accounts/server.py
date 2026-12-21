@@ -246,7 +246,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def refuse(self, body, provider, account, why):
         """Tells the caller the owner must act, as an MCP error when the request was one."""
         message = ("The browser box cannot use the %s account %s: %s. Its owner approves it on the box's computer "
-                   "with: ./box accounts auth %s %s" % (provider, account, why, provider, account))
+                   "with: ./box account auth %s %s" % (provider, account, why, provider, account))
         try:
             request_id = json.loads(body).get("id")
         except (ValueError, AttributeError):
@@ -374,10 +374,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
         if not pending or time.time() - pending.get("made", 0) > PENDING_SECONDS:
             return self.plain(400, "This approval link is not one the box is waiting for, or it is over ten minutes old. "
-                                   "Run ./box accounts auth again.\n")
+                                   "Run ./box account auth again.\n")
         provider, account = pending["provider"], pending["account"]
         if "code" not in query:
-            return self.plain(400, "Nothing was approved for %s (%s). To try again, run ./box accounts auth %s %s\n"
+            return self.plain(400, "Nothing was approved for %s (%s). To try again, run ./box account auth %s %s\n"
                               % (account, query.get("error", "no code"), provider, account))
         client = read_json(client_file(pending["client_id"]))
         status, reply = post_form(address(provider, "token"), {
@@ -386,7 +386,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "code_verifier": pending["verifier"]})
         if status != 200 or not reply.get("refresh_token"):
             log("%s/%s sign-in failed: %s %s" % (provider, account, status, reply.get("error", "no refresh token")))
-            return self.plain(502, "The provider did not complete the approval (%s). Run ./box accounts auth %s %s again.\n"
+            return self.plain(502, "The provider did not complete the approval (%s). Run ./box account auth %s %s again.\n"
                               % (reply.get("error", status), provider, account))
         # The approval must be for the account it was asked for. The id token
         # came straight from the provider, so its claims are read as they are.
@@ -397,7 +397,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             approved_as = ""
         if approved_as != account:
             post_form(address(provider, "revoke"), {"token": reply["refresh_token"]})
-            return self.plain(400, "That approval was given as %s, not %s, so it was not kept. Run ./box accounts auth %s %s "
+            return self.plain(400, "That approval was given as %s, not %s, so it was not kept. Run ./box account auth %s %s "
                                    "again and choose %s.\n" % (approved_as or "another account", account, provider, account, account))
         write_json(account_file(provider, account), {
             "client_id": pending["client_id"], "refresh_token": reply["refresh_token"],
@@ -410,7 +410,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def serve():
     Handler.accounts = configured()
     if not Handler.accounts:
-        log("BOX_ACCOUNTS names no accounts; nothing to forward. Add one with ./box accounts add.")
+        log("BOX_ACCOUNTS names no accounts; nothing to forward. Add one with ./box account add.")
     for (provider, account), services in sorted(Handler.accounts.items()):
         log("%s account %s: %s" % (provider, account, ", ".join(services)))
     http.server.ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
