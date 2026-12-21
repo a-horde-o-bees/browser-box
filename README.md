@@ -245,7 +245,7 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | `./box agent off`, `./box agent on` | Turn agent access off (needed while signing in to Google) and on; the same as `/box/agent` |
 | `./box new-secret desktop\|mcp` | Replace the lost or leaked desktop or MCP login, and show the new one. `./box new-secrets`, the earlier name, still works |
 | `./box new-tunnel` | Replace the tunnel, same address |
-| `./box update [FILE]` | Get the newest recipe (or a downloaded `browser-box.tar.gz`), rebuild, restart |
+| `./box update [FILE]` | Get the newest recipe (or a downloaded `browser-box.tar.gz`), rebuild, restart; says so and changes nothing when the newest package is the one installed |
 | `./box logs` | Follow the logs |
 | `./box clean [DAYS]` | Delete agent tool output and files-folder files older than DAYS days (14) |
 | `./box account list` | The accounts with MCP servers, their addresses, whether each is approved, and its OAuth client |
@@ -321,7 +321,7 @@ Google challenges or locks accounts that seem to sign in from a new device or pl
 
 ## Updating
 
-`./box update` pulls the repository in a clone, or downloads the newest package; `./box update FILE` uses a package you downloaded. It keeps `.env` and the volumes, rebuilds, and restarts, so sign-ins carry over and only the Chromium version changes.
+`./box update` pulls the repository in a clone, or downloads the newest package; `./box update FILE` uses a package you downloaded. When the newest package is the one already installed, it says so and changes nothing; a change merged to `main` is published once its tests pass, about five minutes later. It keeps `.env` and the volumes, rebuilds, and restarts, so sign-ins carry over and only the Chromium version changes.
 
 ## Several boxes
 
