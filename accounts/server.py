@@ -48,11 +48,10 @@ TEST_UPSTREAM = os.environ.get("BOX_ACCOUNTS_TEST_UPSTREAM", "").rstrip("/")
 MAX_BODY = 64 * 1024 * 1024
 PENDING_SECONDS = 600
 
-GOOGLE = "https://www.googleapis.com/auth/"
-# Per provider: how to sign in, and where each service's MCP server is and
-# which access it needs. Google's lists are from its guide, "Configure Google
-# Workspace MCP servers". Another provider is another entry here plus, if it
-# does not sign in the way Google does, its own sign-in code.
+# Per provider: how to sign in, and where each service's MCP server is.
+# Which access each server needs is read from the server itself, when the
+# owner approves (see scopes_for). Another provider is another entry here
+# plus, if it does not sign in the way Google does, its own sign-in code.
 PROVIDERS = {
     "google": {
         "auth": "https://accounts.google.com/o/oauth2/v2/auth",
@@ -60,20 +59,18 @@ PROVIDERS = {
         "revoke": "https://oauth2.googleapis.com/revoke",
         "identity": ["openid", "email"],
         "client_id": r"^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$",
+        # Google's generally available Workspace MCP servers, from "Google
+        # Workspace MCP server tools".
         "services": {
-            "drive": ("https://drivemcp.googleapis.com/mcp/v1", ["drive.readonly", "drive.file"]),
-            "docs": ("https://docsmcp.googleapis.com/mcp/v1",
-                     ["drive.readonly", "drive.file", "documents.readonly", "documents"]),
-            "sheets": ("https://sheetsmcp.googleapis.com/mcp/v1",
-                       ["drive.readonly", "drive.file", "spreadsheets.readonly", "spreadsheets"]),
-            "slides": ("https://slidesmcp.googleapis.com/mcp/v1",
-                       ["drive.readonly", "drive.file", "presentations.readonly", "presentations"]),
-            "gmail": ("https://gmailmcp.googleapis.com/mcp/v1",
-                      ["gmail.readonly", "gmail.compose", "gmail.modify", "gmail.settings.basic"]),
-            "calendar": ("https://calendarmcp.googleapis.com/mcp/v1",
-                         ["calendar.calendarlist.readonly", "calendar.events.freebusy",
-                          "calendar.events.readonly", "calendar.events"]),
-            "tasks": ("https://tasksmcp.googleapis.com/mcp/v1", ["tasks.readonly", "tasks"]),
+            "drive": "https://drivemcp.googleapis.com/mcp/v1",
+            "docs": "https://docsmcp.googleapis.com/mcp/v1",
+            "sheets": "https://sheetsmcp.googleapis.com/mcp/v1",
+            "slides": "https://slidesmcp.googleapis.com/mcp/v1",
+            "gmail": "https://gmailmcp.googleapis.com/mcp/v1",
+            "calendar": "https://calendarmcp.googleapis.com/mcp/v1",
+            "tasks": "https://tasksmcp.googleapis.com/mcp/v1",
+            "chat": "https://chatmcp.googleapis.com/mcp/v1",
+            "people": "https://people.googleapis.com/mcp/v1",
         },
     },
 }
@@ -151,18 +148,40 @@ def address(provider, kind):
     return PROVIDERS[provider][kind]
 
 
+def service_address(provider, service):
+    if TEST_UPSTREAM:
+        return TEST_UPSTREAM + "/mcp/" + service
+    return PROVIDERS[provider]["services"][service]
+
+
 def scopes_for(provider, services):
-    wanted = list(PROVIDERS[provider]["identity"])
+    """{service: [scope, ...]}: every access each service's MCP server
+    accepts, as it says itself in its protected resource metadata (the MCP
+    standard's way for a server to say how to sign in to it). The box asks
+    for all of it and limits nothing."""
+    wanted = {}
     for service in services:
-        for scope in PROVIDERS[provider]["services"][service][1]:
-            if GOOGLE + scope not in wanted:
-                wanted.append(GOOGLE + scope)
+        target = urllib.parse.urlparse(service_address(provider, service))
+        url = "%s://%s/.well-known/oauth-protected-resource%s" % (target.scheme, target.netloc, target.path)
+        try:
+            with urllib.request.urlopen(url, timeout=30) as reply:
+                wanted[service] = list(json.loads(reply.read())["scopes_supported"])
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise SystemExit("Could not read which access the %s server needs, at %s: %s" % (service, url, e))
     return wanted
 
 
-def missing_scopes(provider, account, services):
-    granted = read_json(account_file(provider, account)).get("scopes", [])
-    return [s for s in scopes_for(provider, services) if s not in granted and s not in PROVIDERS[provider]["identity"]]
+def unapproved(provider, account, services):
+    """The services whose access the account's approval does not cover."""
+    stored = read_json(account_file(provider, account))
+    if not stored.get("refresh_token"):
+        return list(services)
+    requested = stored.get("requested")
+    if requested is None:
+        # Approved before the box read access from the servers: kept as is.
+        return []
+    granted = set(stored.get("scopes", []))
+    return [s for s in services if s not in requested or not set(requested[s]) <= granted]
 
 
 def post_form(url, fields):
@@ -321,10 +340,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if length > MAX_BODY:
             return self.plain(413, "Request too large.\n")
         body = self.rfile.read(length) if length else b""
-        if missing_scopes(provider, account, [service]):
+        if unapproved(provider, account, [service]):
             return self.refuse(body, provider, account, "not approved yet for " + service)
 
-        upstream = TEST_UPSTREAM + "/mcp/" + service if TEST_UPSTREAM else PROVIDERS[provider]["services"][service][0]
+        upstream = service_address(provider, service)
         target = urllib.parse.urlparse(upstream)
         headers = {k: v for k, v in self.headers.items() if k.lower() in REQUEST_HEADERS or k.lower().startswith(REQUEST_HEADER_PREFIX)}
         reply = None
@@ -415,7 +434,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                    "again and choose %s.\n" % (approved_as or "another account", account, provider, account, account))
         write_json(account_file(provider, account), {
             "client_id": pending["client_id"], "refresh_token": reply["refresh_token"],
-            "scopes": reply.get("scope", "").split(), "approved": int(time.time())})
+            "requested": pending.get("requested", {}), "scopes": reply.get("scope", "").split(),
+            "approved": int(time.time())})
         tokens.pop((provider, account), None)
         log("%s/%s approved" % (provider, account))
         self.plain(200, "Approved: the box can now act as %s. You can close this tab.\n" % account)
@@ -472,6 +492,10 @@ def auth_url(provider, account):
     stored = read_json(account_file(provider, account))
     if not read_json(client_file(stored.get("client_id", "-"))):
         raise SystemExit("No OAuth client for %s yet." % account)
+    requested = scopes_for(provider, services)
+    scopes = list(PROVIDERS[provider]["identity"])
+    for service in services:
+        scopes += [scope for scope in requested[service] if scope not in scopes]
     verifier = secrets.token_urlsafe(64)
     state = secrets.token_urlsafe(32)
     folder = os.path.join(DATA, "pending")
@@ -481,11 +505,11 @@ def auth_url(provider, account):
             os.remove(os.path.join(folder, name))
     write_json(os.path.join(folder, state + ".json"), {
         "provider": provider, "account": account, "client_id": stored["client_id"],
-        "verifier": verifier, "made": int(time.time())})
+        "requested": requested, "verifier": verifier, "made": int(time.time())})
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     print(PROVIDERS[provider]["auth"] + "?" + urllib.parse.urlencode({
         "client_id": stored["client_id"], "redirect_uri": REDIRECT, "response_type": "code",
-        "scope": " ".join(scopes_for(provider, services)), "state": state, "code_challenge": challenge,
+        "scope": " ".join(scopes), "state": state, "code_challenge": challenge,
         "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent", "login_hint": account}))
 
 
@@ -500,7 +524,7 @@ def states():
             state = "no-services"
         elif not stored.get("refresh_token"):
             state = "not-approved"
-        elif missing_scopes(provider, account, services):
+        elif unapproved(provider, account, services):
             state = "approve-again"
         else:
             state = "approved"

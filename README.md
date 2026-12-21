@@ -7,7 +7,7 @@ With that one login, an agent gets:
 - **The browser** (`/mcp`): Playwright MCP, driving the same Chromium you see.
 - **The box's own tools** (`/box/mcp`): `hand_to_person` brings a tab to the front and gives you a link, for CAPTCHAs, sign-ins, and final submits; `box_status` tells the agent the box's accounts, whether each is approved, and the `.mcp.json` entries it needs.
 - **A files folder** (`/box/files`): files in and out of the browser's downloads and uploads.
-- **Account MCP servers** (`/accounts/...`, optional): Google's own MCP servers for Drive, Docs, Sheets, and more, one address per account and service, for the accounts you approve.
+- **Account MCP servers** (`/accounts/...`, optional): Google's own MCP servers for Drive, Docs, Sheets, Gmail, Calendar, and more, one address per account and service, for the accounts you approve.
 
 Each box starts as a fresh browser and keeps its sign-ins across restarts and updates. For another set of accounts, run another box.
 
@@ -174,12 +174,12 @@ To add a Google account:
    ./box account auth google me@example.com
    ```
 
-   lists Google's services, with the account's current ones marked, and asks which it should have: any of Drive, Docs, Sheets, Slides, Gmail, Calendar and Tasks, by number or name, or `all`. Each service is one MCP server, and each adds its tools to every agent session that loads it, from 2 for Docs to about 30 for Gmail ([Google's tool lists](https://developers.google.com/workspace/guides/mcp-server-tools)). Without a terminal, name them: `./box account auth google me@example.com drive docs sheets`.
+   lists Google's services, with the account's current ones marked, and asks which it should have: any of Drive, Docs, Sheets, Slides, Gmail, Calendar, Tasks, Chat and People, by number or name, or `all`. Each service is one of Google's MCP servers, and each adds its tools to every agent session that loads it, from 2 for Docs to about 30 for Gmail ([Google's tool lists](https://developers.google.com/workspace/guides/mcp-server-tools)). The box asks Google for all the access each chosen server says it accepts, read from the server at the time, and limits nothing: what an agent may do is set by the tools its client allows and by Google's own approvals. Without a terminal, name them: `./box account auth google me@example.com drive docs sheets`.
 
    It then prints a link to Google's approval page, asking for exactly the access those services need. Copy it into the box's browser, in the web desktop. Make sure Google shows that account, switching to it if another is shown, then check the access listed and choose *Allow*. The link works for ten minutes, and only in the box's browser, because Google sends it back to the box's own `localhost`. An approval given as a different account is not kept.
 4. **Connect the agent:** nothing to do on the box's computer. In its next session, the agent sees the new servers through `box_status`, offers to add them to `.mcp.json`, and then needs a new session to load them: Claude Code reads `.mcp.json` only when a session starts.
 
-- **What an agent can do** is what Google's servers offer for the access you approved. For Drive that is reading everything the account can, and changing only files made or opened through the server.
+- **What an agent can do** is everything Google's servers offer for the services you approved, less any tools its client is told not to use (Claude Code's permission rules, or a connector's tool switches). Google still asks a person before actions such as trashing, sharing, or sending.
 - **Changing the services:** run `./box account auth` again and choose differently. It first ends the account's sign-in at Google, so access to services you drop ends too, then gives a new link. Until you approve it, all of the account's servers answer "not approved".
 - **Removing an account:** `./box account remove google me@example.com` ends its sign-in at Google and deletes it from the box, with its OAuth client if no other account uses it. To delete the client at Google too, use Google Cloud console, *Google Auth Platform → Clients* (`https://console.cloud.google.com/auth/clients`).
 - **"The browser box cannot use the google account…"** from a call means the approval was never given, ended, or does not cover that service: run the `./box account auth` command the message names.

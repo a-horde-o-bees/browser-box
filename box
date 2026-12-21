@@ -668,7 +668,7 @@ cmd_clean() {
 # provider's redirect back reaches the container.
 
 ACCOUNT_PROVIDERS="google"
-GOOGLE_SERVICES="drive docs sheets slides gmail calendar tasks"
+GOOGLE_SERVICES="drive docs sheets slides gmail calendar tasks chat people"
 # What each service's MCP server works with, for choosing at ./box account auth.
 google_service_about() {
   case "$1" in
@@ -679,6 +679,8 @@ google_service_about() {
     gmail)    echo "Gmail: read, label, draft and send mail" ;;
     calendar) echo "Calendar: read and change events" ;;
     tasks)    echo "Tasks: read and change task lists" ;;
+    chat)     echo "Chat: read and send messages, manage spaces" ;;
+    people)   echo "People: read contacts and the organization's directory" ;;
   esac
 }
 
@@ -881,8 +883,10 @@ accounts_choose() {
     if [[ "+${have}+" == *"+${service}+"* ]]; then mark="(now)"; else mark="     "; fi
     printf '    %d. %s %s\n' "${n}" "${mark}" "$(google_service_about "${service}")" >&2
   done
-  info "Each one adds its tools to every agent session that loads it. Google's tool" >&2
-  info "lists: https://developers.google.com/workspace/guides/mcp-server-tools" >&2
+  info "The box asks Google for all the access each chosen server accepts, and" >&2
+  info "limits nothing. Each one adds its tools to every agent session that loads" >&2
+  info "it. Google's tool lists:" >&2
+  info "  https://developers.google.com/workspace/guides/mcp-server-tools" >&2
   read -r -p "  Numbers or names, separated by spaces, or all: " answer
   for word in ${answer//,/ }; do
     if [[ "${word}" =~ ^[0-9]+$ ]] && [ "${word}" -ge 1 ] && [ "${word}" -le "${#all[@]}" ]; then

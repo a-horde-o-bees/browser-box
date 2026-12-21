@@ -62,6 +62,7 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 - The container forwards only requests the front door marked, so a web page in the box's browser cannot use it directly.
 - Sign-in happens in the box's browser, finishes at the box's localhost, and is kept only if it was given as the account asked for.
 - One Google Cloud project and client per account, named `browserbox-<box>-<account>` and `browserbox-<box>`; the command gives the names. Every client is pasted with its secret.
+- Services are Google's nine generally available Workspace MCP servers. At approval the box reads the access each chosen server accepts from its protected resource metadata and asks for all of it; limits are left to the client's tool rules and Google's approvals.
 - `add` sets up the account and its client only. `auth` asks which services it should have, ends any earlier sign-in at Google, and prints the link for exactly those; running it again changes them. One list: what is approved is what the box serves.
 - Commands: `./box account list`, `add`, `auth`, `remove` (which revokes at Google). `./box update` retires the old Google Workspace settings.
 - General, built once: addresses, login check, access switch, header handling, token swap, forwarding, the refusal message, the log line per request, the volume, the commands. Per provider: sign-in, renewal, revoking, and the table of servers. Only Google's is built.
@@ -71,9 +72,8 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 - [ ] Owner, optional: can local Claude Code do without the pass-through? Its docs support a fixed OAuth client (`claude mcp add --transport http --client-id … --client-secret --callback-port …`) and tell same-address entries apart by name, so two Google accounts probably work. Not confirmed: how sign-ins are keyed, and whether Google's addresses are refused as "Anthropic-hosted". Cloud and `claude -p` sessions cannot sign in at all, so the pass-through stays needed there.
 - [ ] See the approval form in a real Claude Code session, cloud and local, and answer it. The nkcc entries are in that repository's `.mcp.json`; a new session there makes one small edit to its work list.
 - [ ] `./box account client google EMAIL`: change an account's OAuth client in place. Today that takes `remove`, which ends the sign-in at Google, then `add`.
+- [ ] Try Chat and People with a real account: they may need their APIs turned on in the project, which the client page's link does not do.
 - [ ] Check that Google's approval page shows the name of a project chosen before making the client (the new client steps rely on it), and whether a project made on the client page can be renamed under *Branding*.
-- [ ] Drive's server asks for `drive.readonly` and `drive.file`, so it changes only files it created; Docs and Sheets edit anything the account can. Does Google's Drive server accept the full `drive` scope, and should a box offer it?
-- [ ] Google also has Chat and People MCP servers (`chatmcp.googleapis.com`, `people.googleapis.com`); offer them?
 - [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: leave one account approved for 8 days.
 - [ ] What an agent sees when the daily limit runs out (5,000 requests a day per project per product; the limit is per project, and each account has its own project).
 - [ ] Offer Google's reduced address `/mcp/v1self` (fewer tools, fewer approvals) as a per-account choice, or only the full one?

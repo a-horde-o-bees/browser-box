@@ -6,6 +6,10 @@ the 2026-07-28 protocol). Usage: mock-google.py PORT
   POST /token    a code "code-for:<email>" or the refresh token "mock-refresh"
                  gives the access token "mock-access"; anything else is refused
   POST /revoke   always succeeds, and is recorded
+  GET /.well-known/oauth-protected-resource/mcp/<service>
+                 the access each service accepts: Drive's two scopes, which
+                 a sign-in grants, and for any other service those plus one
+                 of its own, which it does not
   POST /mcp/<service>
                  needs "Authorization: Bearer mock-access". Tools: seen
                  (what arrived: the service, the headers, and what was
@@ -44,6 +48,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
+
+    def do_GET(self):
+        prefix = "/.well-known/oauth-protected-resource/mcp/"
+        if not self.path.startswith(prefix):
+            return self.reply(404, {})
+        service = self.path[len(prefix):]
+        scopes = ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file"]
+        if service != "drive":
+            scopes.append("https://www.googleapis.com/auth/" + service)
+        return self.reply(200, {"resource": "http://mock/mcp/" + service, "scopes_supported": scopes})
 
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
