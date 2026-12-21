@@ -15,7 +15,7 @@
 #   ./box logs                    follow the box's logs
 #   ./box clean [DAYS]            delete agent tool output and files-folder
 #                                 files (downloads) older than DAYS days (14)
-#   ./box account [list | add PROVIDER ACCOUNT [SERVICE...] | auth PROVIDER ACCOUNT
+#   ./box account [list | add PROVIDER ACCOUNT SERVICE...|all | auth PROVIDER ACCOUNT
 #                   | remove PROVIDER ACCOUNT]
 #                                 accounts whose own MCP servers agents reach
 #                                 through the box (provider: google): list
@@ -98,7 +98,7 @@ retire_gws() {
   [ -n "$(env_get BOX_GWS_ACCOUNTS)" ] || grep -q '^COMPOSE_PROFILES=.*gws' "${ENV_FILE}" 2>/dev/null || return 0
   say "Google Workspace has moved"
   info "The Google Workspace server is replaced by a pass-through to Google's own"
-  info "MCP servers. Add each account again: ./box account add google EMAIL"
+  info "MCP servers. Add each account again: ./box account add google EMAIL SERVICE... (or all)"
   info "The old server's volume is no longer used: docker volume rm $(name)-gws"
   env_set BOX_GWS_ACCOUNTS ""
   update_profiles
@@ -669,7 +669,6 @@ cmd_clean() {
 
 ACCOUNT_PROVIDERS="google"
 GOOGLE_SERVICES="drive docs sheets slides gmail calendar tasks"
-GOOGLE_DEFAULT_SERVICES="drive docs sheets"
 
 # The accounts, one "provider account service+service" per line, in the
 # order of BOX_ACCOUNTS.
@@ -727,8 +726,10 @@ accounts_show() {
 box_running() { [ -n "$(compose ps -q browser 2>/dev/null)" ]; }
 
 accounts_usage() {
-  die "Usage: ./box account [list | add PROVIDER ACCOUNT [SERVICE...] | auth PROVIDER ACCOUNT | remove PROVIDER ACCOUNT]
-Providers: ${ACCOUNT_PROVIDERS}. Google's services: ${GOOGLE_SERVICES} (default: ${GOOGLE_DEFAULT_SERVICES})."
+  die "Usage: ./box account [list | add PROVIDER ACCOUNT SERVICE...|all | auth PROVIDER ACCOUNT | remove PROVIDER ACCOUNT]
+Providers: ${ACCOUNT_PROVIDERS}. Google's services: ${GOOGLE_SERVICES}, or all.
+Each service adds its tools to every agent session that lists it. Google's tool lists:
+  https://developers.google.com/workspace/guides/mcp-server-tools"
 }
 
 # Checks the provider and account named on the command line and prints the
@@ -803,9 +804,13 @@ accounts_add() {
   account="$(accounts_args "$@")"
   shift 2
   have="$(accounts_services "${provider}" "${account}")"
-  if [ "$#" = 0 ] && [ -z "${have}" ]; then
+  # A new account's services are named, or "all": each one adds its tools
+  # to every agent session that lists it, so none are chosen for the owner.
+  # With none named, an account the box has only gets its client asked for.
+  [ "$#" -gt 0 ] || [ -n "${have}" ] || accounts_usage
+  if [ "$*" = all ]; then
     # shellcheck disable=SC2086  # a list of words
-    set -- ${GOOGLE_DEFAULT_SERVICES}
+    set -- ${GOOGLE_SERVICES}
   fi
   services="${have}"
   for service in "$@"; do
@@ -867,7 +872,7 @@ accounts_remove() {
 accounts_auth() {
   local provider="${1:-}" account url why
   account="$(accounts_args "$@")"
-  [ -n "$(accounts_services "${provider}" "${account}")" ] || die "${account} is not one of the box's accounts. Add it first: ./box account add ${provider} ${account}"
+  [ -n "$(accounts_services "${provider}" "${account}")" ] || die "${account} is not one of the box's accounts. Add it first: ./box account add ${provider} ${account} SERVICE... (or all)"
   box_running || die "The box is not running. Start it with ./box up"
   [ -n "$(compose ps -q accounts 2>/dev/null)" ] || die "The accounts container is not running. See ./box logs"
   # The link comes on the command's output; Docker's own progress lines and
@@ -896,7 +901,7 @@ accounts_auth() {
 cmd_account() {
   need_env; need_docker
   case "${1:-}" in
-    ""|list)  if [ -z "$(accounts_list)" ]; then info "No accounts. Add one: ./box account add google EMAIL"; else accounts_show; fi ;;
+    ""|list)  if [ -z "$(accounts_list)" ]; then info "No accounts. Add one: ./box account add google EMAIL SERVICE... (or all)"; else accounts_show; fi ;;
     add)      shift; accounts_add "$@" ;;
     auth)     shift; accounts_auth "$@" ;;
     remove)   shift; accounts_remove "$@" ;;

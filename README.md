@@ -158,10 +158,10 @@ To add a Google account:
 1. **Add it,** on the box's computer:
 
    ```bash
-   cd ~/browser-box && ./box account add google me@example.com
+   cd ~/browser-box && ./box account add google me@example.com drive docs sheets
    ```
 
-   That gives it Drive, Docs, and Sheets. To choose, name the services: any of `drive docs sheets slides gmail calendar tasks`. The first account restarts the browser once, which reopens its tabs.
+   Name the services it should have, any of `drive docs sheets slides gmail calendar tasks`, or `all`. There is no default: each service adds its tools to every agent session that lists it, from 2 for Docs to about 30 for Gmail ([Google's tool lists](https://developers.google.com/workspace/guides/mcp-server-tools)). The first account restarts the browser once, which reopens its tabs.
 2. **Make its project and OAuth client,** when the command asks. Each account gets its own Google Cloud project and client, so it has its own daily limit and its own name on Google's approval page. Use your own browser, not the box's: agents can read the box's screen. Sign in to Google as that account; if a page shows another, switch with the picture at the top right. The command gives the names to use, made from the box's name and the part of the address before the `@`, such as `browserbox-nkcc-admin` for `admin@…` in the box `nkcc`.
    1. **Create the project** at [`console.cloud.google.com/projectcreate`](https://console.cloud.google.com/projectcreate), named `browserbox-<box>-<account>`. Leave *Organization* and *Location* as Google fills them in: the account's Google Workspace organization, or *No organization* for a Gmail account. Google allows 30 characters, so the command shortens longer names.
    2. **Create the client** at the [Google OAuth client page](#addresses). *Select Project:* that project. *Application type:* Desktop app. *Name:* `browserbox-<box>`. Keep *Use this client for an AI-powered agent*, agree to the policy, and create it.
@@ -248,7 +248,7 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | `./box logs` | Follow the logs |
 | `./box clean [DAYS]` | Delete agent tool output and files-folder files older than DAYS days (14) |
 | `./box account list` | The accounts with MCP servers, their addresses, whether each is approved, and its OAuth client |
-| `./box account add google EMAIL [SERVICE...]` | Add an account or more of its services; asks for its OAuth client |
+| `./box account add google EMAIL SERVICE...\|all` | Add an account, or more services to one; asks for its OAuth client |
 | `./box account auth google EMAIL` | Print the link to Google's approval page for that account, to open in the box's browser |
 | `./box account remove google EMAIL` | End the account's sign-in at Google and delete it from the box |
 

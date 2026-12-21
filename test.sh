@@ -108,7 +108,10 @@ STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
 # Account MCP servers: an account; its made-up OAuth client pasted through
 # a pipe the way a person pastes it at the prompt, after a bad one is
 # refused; its approval page; a service added; removal.
-OUT="$(./box account add google One@Example.com </dev/null)"; grep -q "No OAuth client yet" <<<"${OUT}"
+if ./box account add google one@example.com </dev/null >/dev/null 2>&1; then
+  echo "FAIL: a new account was added without naming its services"; exit 1
+fi
+OUT="$(./box account add google One@Example.com drive docs sheets </dev/null)"; grep -q "No OAuth client yet" <<<"${OUT}"
 if printf '123-selftest.apps.googleusercontent.com\nnot a secret!\n' | ./box account add google one@example.com >/dev/null 2>&1; then
   echo "FAIL: a malformed client secret was accepted"; exit 1
 fi
