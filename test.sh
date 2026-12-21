@@ -116,6 +116,7 @@ grep -q '^BOX_ACCOUNTS=google/one@example.com/-$' .env
 if printf '123-selftest.apps.googleusercontent.com\nnot a secret!\n' | ./box account add google one@example.com >/dev/null 2>&1; then
   echo "FAIL: a malformed client secret was accepted"; exit 1
 fi
+OUT="$(./box account remove one@example.com 2>&1 || true)"; grep -q "Name the provider before the account: google one@example.com" <<<"${OUT}"
 if ./box account add github someone </dev/null >/dev/null 2>&1; then
   echo "FAIL: an unknown provider was accepted"; exit 1
 fi
