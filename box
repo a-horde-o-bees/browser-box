@@ -15,12 +15,12 @@
 #   ./box logs                    follow the box's logs
 #   ./box clean [DAYS]            delete agent tool output and files-folder
 #                                 files (downloads) older than DAYS days (14)
-#   ./box account [list | add PROVIDER ACCOUNT SERVICE...|all | auth PROVIDER ACCOUNT
-#                   | remove PROVIDER ACCOUNT]
+#   ./box account [list | add PROVIDER ACCOUNT
+#                   | auth PROVIDER ACCOUNT [SERVICE...|all] | remove PROVIDER ACCOUNT]
 #                                 accounts whose own MCP servers agents reach
 #                                 through the box (provider: google): list
-#                                 them, add one, approve it in the box, remove
-#                                 one and revoke its sign-in
+#                                 them, add one, choose its services and
+#                                 approve them, remove one and revoke its sign-in
 #
 # Needs Docker with Compose v2. Runs on macOS, Linux, and Windows under WSL.
 # Safe to run again: every step skips what is already done.
@@ -98,7 +98,7 @@ retire_gws() {
   [ -n "$(env_get BOX_GWS_ACCOUNTS)" ] || grep -q '^COMPOSE_PROFILES=.*gws' "${ENV_FILE}" 2>/dev/null || return 0
   say "Google Workspace has moved"
   info "The Google Workspace server is replaced by a pass-through to Google's own"
-  info "MCP servers. Add each account again: ./box account add google EMAIL SERVICE... (or all)"
+  info "MCP servers. Add each account again: ./box account add google EMAIL, then ./box account auth google EMAIL"
   info "The old server's volume is no longer used: docker volume rm $(name)-gws"
   env_set BOX_GWS_ACCOUNTS ""
   update_profiles
@@ -662,13 +662,25 @@ cmd_clean() {
 # The accounts container forwards agents' calls at
 # /accounts/<provider>/<account>/<service> to that service's own MCP server
 # with the account's token. BOX_ACCOUNTS lists the accounts and their
-# services. Each account's sign-in (a refresh token) is kept in the
+# services ("-" until chosen). Each account's sign-in (a refresh token) is kept in the
 # <name>-accounts volume, beside its OAuth client, never in this folder.
 # The owner approves each account once, in the box's own browser, where the
 # provider's redirect back reaches the container.
 
 ACCOUNT_PROVIDERS="google"
 GOOGLE_SERVICES="drive docs sheets slides gmail calendar tasks"
+# What each service's MCP server works with, for choosing at ./box account auth.
+google_service_about() {
+  case "$1" in
+    drive)    echo "Drive: find, read, create and share files" ;;
+    docs)     echo "Docs: read and edit documents" ;;
+    sheets)   echo "Sheets: read and edit spreadsheets" ;;
+    slides)   echo "Slides: read and edit presentations" ;;
+    gmail)    echo "Gmail: read, label, draft and send mail" ;;
+    calendar) echo "Calendar: read and change events" ;;
+    tasks)    echo "Tasks: read and change task lists" ;;
+  esac
+}
 
 # The accounts, one "provider account service+service" per line, in the
 # order of BOX_ACCOUNTS.
@@ -683,6 +695,8 @@ accounts_list() {
   return 0
 }
 
+# An account's services as "drive+docs", "-" while none are chosen, or
+# nothing for an account the box does not have.
 accounts_services() { accounts_list | awk -v p="$1" -v a="$2" '$1==p && $2==a { print $3 }'; }
 
 accounts_save() {
@@ -711,11 +725,13 @@ accounts_show() {
   while read -r provider account services state client; do
     case "${state}" in
       approved)      state="approved" ;;
-      approve-again) state="approve again for the services added: ./box account auth ${provider} ${account}" ;;
+      approve-again) state="approve again for the services chosen: ./box account auth ${provider} ${account}" ;;
       not-approved)  state="not approved yet: ./box account auth ${provider} ${account}" ;;
+      no-services)   state="no services chosen yet: ./box account auth ${provider} ${account}" ;;
       *)             state="no OAuth client yet: ./box account add ${provider} ${account}" ;;
     esac
     printf '  %s account %s: %s\n' "${provider}" "${account}" "${state}"
+    [ "${services}" != - ] || services=""
     for service in ${services//+/ }; do
       printf '    %s/accounts/%s/%s/%s\n' "$(accounts_base)" "${provider}" "${account}" "${service}"
     done
@@ -726,10 +742,10 @@ accounts_show() {
 box_running() { [ -n "$(compose ps -q browser 2>/dev/null)" ]; }
 
 accounts_usage() {
-  die "Usage: ./box account [list | add PROVIDER ACCOUNT SERVICE...|all | auth PROVIDER ACCOUNT | remove PROVIDER ACCOUNT]
-Providers: ${ACCOUNT_PROVIDERS}. Google's services: ${GOOGLE_SERVICES}, or all.
-Each service adds its tools to every agent session that lists it. Google's tool lists:
-  https://developers.google.com/workspace/guides/mcp-server-tools"
+  die "Usage: ./box account [list | add PROVIDER ACCOUNT | auth PROVIDER ACCOUNT [SERVICE...|all] | remove PROVIDER ACCOUNT]
+Providers: ${ACCOUNT_PROVIDERS}. Google's services: ${GOOGLE_SERVICES}.
+add sets up the account and its OAuth client. auth chooses its services (it asks, at a
+terminal) and gives the approval link; run it again to change them."
 }
 
 # Checks the provider and account named on the command line and prints the
@@ -800,45 +816,32 @@ accounts_client() {
 }
 
 accounts_add() {
-  local provider="${1:-}" account services service rest have
+  local provider="${1:-}" account rest have
   account="$(accounts_args "$@")"
   shift 2
+  [ "$#" = 0 ] || die "add takes no services. Choose them when approving: ./box account auth ${provider} ${account}"
   have="$(accounts_services "${provider}" "${account}")"
-  # A new account's services are named, or "all": each one adds its tools
-  # to every agent session that lists it, so none are chosen for the owner.
-  # With none named, an account the box has only gets its client asked for.
-  [ "$#" -gt 0 ] || [ -n "${have}" ] || accounts_usage
-  if [ "$*" = all ]; then
-    # shellcheck disable=SC2086  # a list of words
-    set -- ${GOOGLE_SERVICES}
-  fi
-  services="${have}"
-  for service in "$@"; do
-    case " ${GOOGLE_SERVICES} " in *" ${service} "*) ;; *) die "Google has no \"${service}\" server here. Services: ${GOOGLE_SERVICES}" ;; esac
-    case "+${services}+" in *"+${service}+"*) ;; *) services="${services:+${services}+}${service}" ;; esac
-  done
   need_image
   ensure_accounts_volume
 
-  say "${provider} account ${account}: ${services//+/, }"
-  rest="$(accounts_list | awk -v p="${provider}" -v a="${account}" '!($1==p && $2==a)')"
-  accounts_save "$(printf '%s\n%s %s %s\n' "${rest}" "${provider}" "${account}" "${services}")"
+  say "${provider} account ${account}"
+  if [ -z "${have}" ]; then
+    rest="$(accounts_list | awk -v p="${provider}" -v a="${account}" '!($1==p && $2==a)')"
+    accounts_save "$(printf '%s\n%s %s -\n' "${rest}" "${provider}" "${account}")"
+  fi
   compose --profile accounts build accounts
   if accounts_run status | awk -v p="${provider}" -v a="${account}" '$1==p && $2==a && $4=="no-client" { found=1 } END { exit !found }'; then
     accounts_client "${provider}" "${account}" \
       || info "No OAuth client yet. Run this again at a terminal to paste one: ./box account add ${provider} ${account}"
+  else
+    info "${account} already has an OAuth client."
   fi
   # The browser container picks up the route if this is the first account
   # (Chromium restarts and reopens its tabs); the accounts container, the
   # account list.
   box_up
   wait_for_local || die "The box did not come back up. See ./box logs"
-  for service in ${services//+/ }; do
-    info "$(accounts_base)/accounts/${provider}/${account}/${service}"
-  done
-  info "Next, approve its access once, in the box: ./box account auth ${provider} ${account}"
-  info "Agents see the new servers through the box's box_status tool, at the start"
-  info "of their next session."
+  info "Next, choose its services and approve them: ./box account auth ${provider} ${account}"
 }
 
 accounts_remove() {
@@ -866,14 +869,77 @@ accounts_remove() {
   esac
 }
 
-# Opens the provider's approval page for an account in the box's browser,
-# where the owner signs in if asked and chooses Allow. The link works only
-# there: the provider's redirect back goes to the box's localhost.
+# Asks which services the account should have, numbered, with the current
+# ones marked, and prints the choice as service names.
+accounts_choose() {
+  local have="$1" service n=0 answer word mark chosen=""
+  local -a all=()
+  read -r -a all <<<"${GOOGLE_SERVICES}"
+  say "Services for $2" >&2
+  for service in "${all[@]}"; do
+    n=$((n + 1))
+    if [[ "+${have}+" == *"+${service}+"* ]]; then mark="(now)"; else mark="     "; fi
+    printf '    %d. %s %s\n' "${n}" "${mark}" "$(google_service_about "${service}")" >&2
+  done
+  info "Each one adds its tools to every agent session that loads it. Google's tool" >&2
+  info "lists: https://developers.google.com/workspace/guides/mcp-server-tools" >&2
+  read -r -p "  Numbers or names, separated by spaces, or all: " answer
+  for word in ${answer//,/ }; do
+    if [[ "${word}" =~ ^[0-9]+$ ]] && [ "${word}" -ge 1 ] && [ "${word}" -le "${#all[@]}" ]; then
+      chosen="${chosen} ${all[$((word - 1))]}"
+    else
+      chosen="${chosen} ${word}"
+    fi
+  done
+  printf '%s' "${chosen# }"
+}
+
+# Sets the account's services and prints the link to the provider's
+# approval page for exactly those, to open in the box's browser. Any earlier
+# sign-in is ended at the provider first, so access to services no longer
+# chosen ends with it. The link works only in the box's browser: the
+# provider's redirect back goes to the box's localhost.
 accounts_auth() {
-  local provider="${1:-}" account url why
+  local provider="${1:-}" account have services="" service rest url why out
   account="$(accounts_args "$@")"
-  [ -n "$(accounts_services "${provider}" "${account}")" ] || die "${account} is not one of the box's accounts. Add it first: ./box account add ${provider} ${account} SERVICE... (or all)"
+  shift 2
+  have="$(accounts_services "${provider}" "${account}")"
+  [ -n "${have}" ] || die "${account} is not one of the box's accounts. Add it first: ./box account add ${provider} ${account}"
+  [ "${have}" != - ] || have=""
   box_running || die "The box is not running. Start it with ./box up"
+  if accounts_run status | awk -v p="${provider}" -v a="${account}" '$1==p && $2==a && $4=="no-client" { found=1 } END { exit !found }'; then
+    die "No OAuth client for ${account} yet. Run: ./box account add ${provider} ${account}"
+  fi
+  if [ "$#" = 0 ]; then
+    [ -t 0 ] || die "Name the services: ./box account auth ${provider} ${account} SERVICE... (or all). Services: ${GOOGLE_SERVICES}"
+    # shellcheck disable=SC2046  # a list of words
+    set -- $(accounts_choose "${have}" "${account}")
+  fi
+  if [ "$*" = all ]; then
+    # shellcheck disable=SC2086  # a list of words
+    set -- ${GOOGLE_SERVICES}
+  fi
+  for service in "$@"; do
+    case " ${GOOGLE_SERVICES} " in *" ${service} "*) ;; *) die "Google has no \"${service}\" server here. Services: ${GOOGLE_SERVICES}" ;; esac
+    case "+${services}+" in *"+${service}+"*) ;; *) services="${services:+${services}+}${service}" ;; esac
+  done
+  [ -n "${services}" ] || die "No services chosen. Nothing was changed."
+
+  # End the earlier sign-in first: a new approval does not take back access
+  # given before.
+  out="$(accounts_run sign-out "${provider}" "${account}" 2>/dev/null || true)"
+  case "${out}" in
+    *not-revoked*) info "Ended the earlier sign-in on the box, but Google did not confirm ending it."
+                   info "End it at https://myaccount.google.com/connections while signed in as ${account}." ;;
+    *revoked*)     info "Ended the earlier sign-in at Google. The account's servers are off until you approve again." ;;
+  esac
+  if [ "${services}" != "${have}" ]; then
+    rest="$(accounts_list | awk -v p="${provider}" -v a="${account}" '!($1==p && $2==a)')"
+    accounts_save "$(printf '%s\n%s %s %s\n' "${rest}" "${provider}" "${account}" "${services}")"
+    # The containers pick up the new list (Chromium restarts and reopens its tabs).
+    box_up
+    wait_for_local || die "The box did not come back up. See ./box logs"
+  fi
   [ -n "$(compose ps -q accounts 2>/dev/null)" ] || die "The accounts container is not running. See ./box logs"
   # The link comes on the command's output; Docker's own progress lines and
   # the command's complaints come on its error output.
@@ -882,26 +948,25 @@ accounts_auth() {
   case "${url}" in
     https://*) rm -f "${why}" ;;
     *) url="$(tail -1 "${why}")"; rm -f "${why}"
-       case "${url}" in
-         *"No OAuth client"*) die "No OAuth client for ${account} yet. Run: ./box account add ${provider} ${account}" ;;
-         *) die "The accounts container gave no approval link. It said: ${url}" ;;
-       esac ;;
+       die "The accounts container gave no approval link. It said: ${url}" ;;
   esac
 
-  say "Approve access for ${account}"
+  say "Approve ${services//+/, } for ${account}"
   info "Copy this link and open it in the box's own browser, in the web desktop at"
   info "$(accounts_base) (it works only there). Google must show"
   info "${account}: if it shows another account, switch to ${account} before"
   info "going on. Check the access listed and choose Allow. The page then says the"
   info "box can act as ${account}."
   printf '\n%s\n\n' "${url}"
-  info "The link works for ten minutes. Afterwards, ./box account shows ${account} as approved."
+  info "The link works for ten minutes; for a new one, run this again. Afterwards,"
+  info "./box account list shows ${account} as approved, and agents see its servers"
+  info "through the box's box_status tool at the start of their next session."
 }
 
 cmd_account() {
   need_env; need_docker
   case "${1:-}" in
-    ""|list)  if [ -z "$(accounts_list)" ]; then info "No accounts. Add one: ./box account add google EMAIL SERVICE... (or all)"; else accounts_show; fi ;;
+    ""|list)  if [ -z "$(accounts_list)" ]; then info "No accounts. Add one: ./box account add google EMAIL"; else accounts_show; fi ;;
     add)      shift; accounts_add "$@" ;;
     auth)     shift; accounts_auth "$@" ;;
     remove)   shift; accounts_remove "$@" ;;

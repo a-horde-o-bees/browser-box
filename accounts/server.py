@@ -9,6 +9,8 @@ account's own MCP servers.
                                    served as JSON at GET /status, to the box)
     client-set PROVIDER ACCOUNT    install an OAuth client for the account; reads
                                    the client ID and the secret, one line each
+    sign-out PROVIDER ACCOUNT      revoke the sign-in at the provider and forget it,
+                                   keeping the client
     auth-url PROVIDER ACCOUNT      print the provider's approval link
     remove PROVIDER ACCOUNT        revoke the sign-in at the provider and delete it
 
@@ -97,7 +99,8 @@ def log(text):
 def configured():
     """BOX_ACCOUNTS as {(provider, account): [service, ...]}.
 
-    Entries are provider/account/service+service, separated by commas.
+    Entries are provider/account/service+service, separated by commas; an
+    account whose services are not chosen yet has "-" for them.
     """
     found = {}
     for entry in os.environ.get("BOX_ACCOUNTS", "").split(","):
@@ -107,7 +110,7 @@ def configured():
                 log('Skipping "%s" in BOX_ACCOUNTS: not provider/account/services.' % entry.strip())
             continue
         services = [s for s in parts[2].split("+") if s in PROVIDERS[parts[0]]["services"]]
-        if services:
+        if services or parts[2] in ("", "-"):
             found[(parts[0], parts[1].lower())] = services
     return found
 
@@ -462,8 +465,10 @@ def client_use(provider, account, client_id):
 def auth_url(provider, account):
     provider, account = known(provider, account)
     services = configured().get((provider, account))
-    if not services:
+    if services is None:
         raise SystemExit("%s is not one of this box's %s accounts." % (account, provider))
+    if not services:
+        raise SystemExit("No services chosen for %s yet." % account)
     stored = read_json(account_file(provider, account))
     if not read_json(client_file(stored.get("client_id", "-"))):
         raise SystemExit("No OAuth client for %s yet." % account)
@@ -491,6 +496,8 @@ def states():
         stored = read_json(account_file(provider, account))
         if not read_json(client_file(stored.get("client_id", "-"))):
             state = "no-client"
+        elif not services:
+            state = "no-services"
         elif not stored.get("refresh_token"):
             state = "not-approved"
         elif missing_scopes(provider, account, services):
@@ -503,17 +510,32 @@ def states():
 
 def status():
     for provider, account, services, state, client_id in states():
-        print(provider, account, "+".join(services), state, client_id)
+        print(provider, account, "+".join(services) or "-", state, client_id)
 
 
-def remove(provider, account):
-    provider, account = known(provider, account)
-    stored = read_json(account_file(provider, account))
+def end_sign_in(provider, account, stored):
+    """Revokes the account's sign-in at the provider, if it has one, and says so."""
     if stored.get("refresh_token"):
         code, _ = post_form(address(provider, "revoke"), {"token": stored["refresh_token"]})
         print("revoked" if code == 200 else "not-revoked")
     else:
         print("no-sign-in")
+
+
+def sign_out(provider, account):
+    """Ends the account's sign-in, at the provider and here, and keeps its client:
+    done before each new approval, so access to services no longer chosen ends."""
+    provider, account = known(provider, account)
+    stored = read_json(account_file(provider, account))
+    end_sign_in(provider, account, stored)
+    if stored.get("client_id"):
+        write_json(account_file(provider, account), {"client_id": stored["client_id"]})
+
+
+def remove(provider, account):
+    provider, account = known(provider, account)
+    stored = read_json(account_file(provider, account))
+    end_sign_in(provider, account, stored)
     try:
         os.remove(account_file(provider, account))
     except OSError:
@@ -536,7 +558,7 @@ def remove(provider, account):
 
 
 COMMANDS = {"serve": serve, "status": status, "client-set": client_set,
-            "auth-url": auth_url, "remove": remove}
+            "sign-out": sign_out, "auth-url": auth_url, "remove": remove}
 
 if __name__ == "__main__":
     command = COMMANDS.get(sys.argv[1] if len(sys.argv) > 1 else "serve")

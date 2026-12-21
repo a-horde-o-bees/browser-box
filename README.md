@@ -158,27 +158,29 @@ To add a Google account:
 1. **Add it,** on the box's computer:
 
    ```bash
-   cd ~/browser-box && ./box account add google me@example.com drive docs sheets
+   cd ~/browser-box && ./box account add google me@example.com
    ```
 
-   Name the services it should have, any of `drive docs sheets slides gmail calendar tasks`, or `all`. There is no default: each service adds its tools to every agent session that lists it, from 2 for Docs to about 30 for Gmail ([Google's tool lists](https://developers.google.com/workspace/guides/mcp-server-tools)). The first account restarts the browser once, which reopens its tabs.
+   The first account restarts the browser once, which reopens its tabs.
 2. **Make its project and OAuth client,** when the command asks. Each account gets its own Google Cloud project and client, so it has its own daily limit and its own name on Google's approval page. Use your own browser, not the box's: agents can read the box's screen. Sign in to Google as that account; if a page shows another, switch with the picture at the top right. The command gives the names to use, made from the box's name and the part of the address before the `@`, such as `browserbox-nkcc-admin` for `admin@…` in the box `nkcc`.
    1. **Create the project** at [`console.cloud.google.com/projectcreate`](https://console.cloud.google.com/projectcreate), named `browserbox-<box>-<account>`. Leave *Organization* and *Location* as Google fills them in: the account's Google Workspace organization, or *No organization* for a Gmail account. Google allows 30 characters, so the command shortens longer names.
    2. **Create the client** at the [Google OAuth client page](#addresses). *Select Project:* that project. *Application type:* Desktop app. *Name:* `browserbox-<box>`. Keep *Use this client for an AI-powered agent*, agree to the policy, and create it.
    3. **Paste its ID and secret** at the prompt. Google shows the secret only then. It shows in the terminal as you paste it, goes into the `<name>-accounts` volume only, and no file holding it is left in the box's folder.
 
    The client serves only the account that made it. To replace a client pasted wrongly, remove the account and add it again. To rename what Google's approval page shows, edit the project's *Google Auth Platform → Branding*.
-3. **Approve the account,** once. It must be signed in to Google in the box's browser (Install, step 7). Then
+3. **Choose its services and approve them.** The account must be signed in to Google in the box's browser (Install, step 7). Then
 
    ```bash
    ./box account auth google me@example.com
    ```
 
-   prints a link to Google's approval page. Copy it into the box's browser, in the web desktop. Make sure Google shows that account, switching to it if another is shown, then check the access listed and choose *Allow*. The link works for ten minutes, and only in the box's browser, because Google sends it back to the box's own `localhost`. An approval given as a different account is not kept.
+   lists Google's services, with the account's current ones marked, and asks which it should have: any of Drive, Docs, Sheets, Slides, Gmail, Calendar and Tasks, by number or name, or `all`. Each service is one MCP server, and each adds its tools to every agent session that loads it, from 2 for Docs to about 30 for Gmail ([Google's tool lists](https://developers.google.com/workspace/guides/mcp-server-tools)). Without a terminal, name them: `./box account auth google me@example.com drive docs sheets`.
+
+   It then prints a link to Google's approval page, asking for exactly the access those services need. Copy it into the box's browser, in the web desktop. Make sure Google shows that account, switching to it if another is shown, then check the access listed and choose *Allow*. The link works for ten minutes, and only in the box's browser, because Google sends it back to the box's own `localhost`. An approval given as a different account is not kept.
 4. **Connect the agent:** nothing to do on the box's computer. In its next session, the agent sees the new servers through `box_status`, offers to add them to `.mcp.json`, and then needs a new session to load them: Claude Code reads `.mcp.json` only when a session starts.
 
 - **What an agent can do** is what Google's servers offer for the access you approved. For Drive that is reading everything the account can, and changing only files made or opened through the server.
-- **Adding a service later:** `./box account add google me@example.com gmail`, then approve the account again.
+- **Changing the services:** run `./box account auth` again and choose differently. It first ends the account's sign-in at Google, so access to services you drop ends too, then gives a new link. Until you approve it, all of the account's servers answer "not approved".
 - **Removing an account:** `./box account remove google me@example.com` ends its sign-in at Google and deletes it from the box, with its OAuth client if no other account uses it. To delete the client at Google too, use Google Cloud console, *Google Auth Platform → Clients* (`https://console.cloud.google.com/auth/clients`).
 - **"The browser box cannot use the google account…"** from a call means the approval was never given, ended, or does not cover that service: run the `./box account auth` command the message names.
 - **Limits:** Google allows 5,000 requests a day for each project and service at no charge, and refuses calls past that until the next day.
@@ -248,8 +250,8 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | `./box logs` | Follow the logs |
 | `./box clean [DAYS]` | Delete agent tool output and files-folder files older than DAYS days (14) |
 | `./box account list` | The accounts with MCP servers, their addresses, whether each is approved, and its OAuth client |
-| `./box account add google EMAIL SERVICE...\|all` | Add an account, or more services to one; asks for its OAuth client |
-| `./box account auth google EMAIL` | Print the link to Google's approval page for that account, to open in the box's browser |
+| `./box account add google EMAIL` | Add an account; asks for its OAuth client |
+| `./box account auth google EMAIL [SERVICE...\|all]` | Choose the account's services (it asks, at a terminal), end its earlier sign-in at Google, and print the link to Google's approval page, to open in the box's browser |
 | `./box account remove google EMAIL` | End the account's sign-in at Google and delete it from the box |
 
 `./box accounts`, the earlier name, still works the same way.

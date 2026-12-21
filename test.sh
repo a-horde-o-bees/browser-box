@@ -107,11 +107,12 @@ STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
 ./box clean 14
 # Account MCP servers: an account; its made-up OAuth client pasted through
 # a pipe the way a person pastes it at the prompt, after a bad one is
-# refused; its approval page; a service added; removal.
-if ./box account add google one@example.com </dev/null >/dev/null 2>&1; then
-  echo "FAIL: a new account was added without naming its services"; exit 1
+# refused; its services chosen and its approval page; a new choice; removal.
+if ./box account add google one@example.com drive </dev/null >/dev/null 2>&1; then
+  echo "FAIL: add took services, which auth chooses"; exit 1
 fi
-OUT="$(./box account add google One@Example.com drive docs sheets </dev/null)"; grep -q "No OAuth client yet" <<<"${OUT}"
+OUT="$(./box account add google One@Example.com </dev/null)"; grep -q "No OAuth client yet" <<<"${OUT}"
+grep -q '^BOX_ACCOUNTS=google/one@example.com/-$' .env
 if printf '123-selftest.apps.googleusercontent.com\nnot a secret!\n' | ./box account add google one@example.com >/dev/null 2>&1; then
   echo "FAIL: a malformed client secret was accepted"; exit 1
 fi
@@ -121,14 +122,23 @@ fi
 OUT="$(printf '123-selftest.apps.googleusercontent.com\nGOCSPX-selftest_secret\n' | ./box account add google one@example.com 2>&1)"
 if grep -q GOCSPX <<<"${OUT}"; then echo "FAIL: ./box account add printed the secret"; exit 1; fi
 docker run --rm --entrypoint sh -v "${TEST_NAME}-accounts:/v" "${TEST_NAME}:local" -c 'f=/v/clients/123-selftest.apps.googleusercontent.com.json; grep -q "GOCSPX-selftest_secret" "$f" && [ "$(stat -c %a "$f")" = 600 ]'
-OUT="$(./box account auth google one@example.com)"; grep -q "^https://.*login_hint=one%40example.com" <<<"${OUT}"
+OUT="$(./box account list)"; grep -q "one@example.com: no services chosen yet" <<<"${OUT}"
+if ./box account auth google one@example.com </dev/null >/dev/null 2>&1; then
+  echo "FAIL: auth ran without a terminal and without services named"; exit 1
+fi
+OUT="$(./box account auth google one@example.com drive docs sheets </dev/null)"
+grep -q "^https://.*login_hint=one%40example.com" <<<"${OUT}" && grep -q "auth%2Fdocuments" <<<"${OUT}"
+if grep -q "auth%2Fgmail" <<<"${OUT}"; then echo "FAIL: the approval link asks for a service not chosen"; exit 1; fi
+grep -q '^BOX_ACCOUNTS=google/one@example.com/drive+docs+sheets$' .env
 OUT="$(./box account list)"; grep -q "one@example.com: not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
 OUT="$(./box accounts list)"; grep -q "one@example.com: not approved yet" <<<"${OUT}"  # the earlier name still works
 grep -q '^COMPOSE_PROFILES=accounts$' .env
 OUT="$(box_status)"; grep -q "http://localhost:${TEST_PORT}/accounts/google/one@example.com/drive" <<<"${OUT}" \
   && grep -q "one@example.com: drive, docs, sheets; not approved yet" <<<"${OUT}"
-./box account add google one@example.com gmail </dev/null
-grep -q '^BOX_ACCOUNTS=google/one@example.com/drive+docs+sheets+gmail$' .env
+# A new choice replaces the old one.
+OUT="$(./box account auth google one@example.com gmail </dev/null)"; grep -q "auth%2Fgmail" <<<"${OUT}"
+if grep -q "auth%2Fdocuments" <<<"${OUT}"; then echo "FAIL: the new approval link still asks for a service dropped"; exit 1; fi
+grep -q '^BOX_ACCOUNTS=google/one@example.com/gmail$' .env
 OUT="$(./box account remove google one@example.com)"; grep -q "Removed one@example.com" <<<"${OUT}"
 OUT="$(box_status)"; if grep -q "/accounts/google/one@example.com/" <<<"${OUT}"; then echo "FAIL: box_status still lists a removed account"; exit 1; fi
 grep -q '^BOX_ACCOUNTS=$' .env && grep -q '^COMPOSE_PROFILES=$' .env

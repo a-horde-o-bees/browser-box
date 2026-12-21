@@ -62,6 +62,7 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 - The container forwards only requests the front door marked, so a web page in the box's browser cannot use it directly.
 - Sign-in happens in the box's browser, finishes at the box's localhost, and is kept only if it was given as the account asked for.
 - One Google Cloud project and client per account, named `browserbox-<box>-<account>` and `browserbox-<box>`; the command gives the names. Every client is pasted with its secret.
+- `add` sets up the account and its client only. `auth` asks which services it should have, ends any earlier sign-in at Google, and prints the link for exactly those; running it again changes them. One list: what is approved is what the box serves.
 - Commands: `./box account list`, `add`, `auth`, `remove` (which revokes at Google). `./box update` retires the old Google Workspace settings.
 - General, built once: addresses, login check, access switch, header handling, token swap, forwarding, the refusal message, the log line per request, the volume, the commands. Per provider: sign-in, renewal, revoking, and the table of servers. Only Google's is built.
 
@@ -72,9 +73,7 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 - [ ] `./box account client google EMAIL`: change an account's OAuth client in place. Today that takes `remove`, which ends the sign-in at Google, then `add`.
 - [ ] Check that Google's approval page shows the name of a project chosen before making the client (the new client steps rely on it), and whether a project made on the client page can be renamed under *Branding*.
 - [ ] Drive's server asks for `drive.readonly` and `drive.file`, so it changes only files it created; Docs and Sheets edit anything the account can. Does Google's Drive server accept the full `drive` scope, and should a box offer it?
-- [ ] Show each service's tool count and size, measured live: once an account is approved, the accounts container can ask each of its servers for `tools/list` and `./box account list` can show the count and an estimate of the tokens. Google changes the lists (Drive had 15 tools in one copy of its reference and 18 in another), so a table in the box would go stale.
 - [ ] Google also has Chat and People MCP servers (`chatmcp.googleapis.com`, `people.googleapis.com`); offer them?
-- [ ] Measure what repeating Google's tool lists per account costs: `/context` in a session with two accounts' entries. Claude Code defers MCP tools past a threshold, so expect mostly tool names.
 - [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: leave one account approved for 8 days.
 - [ ] What an agent sees when the daily limit runs out (5,000 requests a day per project per product; the limit is per project, and each account has its own project).
 - [ ] Offer Google's reduced address `/mcp/v1self` (fewer tools, fewer approvals) as a per-account choice, or only the full one?

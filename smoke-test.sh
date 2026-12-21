@@ -23,7 +23,8 @@
 #    callback and nothing else; calls go on with the account's token and
 #    without the box's login; an approval request and its answer pass
 #    through; a web page in the box cannot reach the container directly;
-#    refused while agent access is off; removal revokes the sign-in.
+#    refused while agent access is off; signing out before a new approval
+#    revokes the sign-in and keeps the client; removal deletes both.
 # Usage: smoke-test.sh <image> [<accounts image>]
 set -euo pipefail
 
@@ -283,9 +284,13 @@ grep -q '(current)' <<<"${OUT}" || fail "agent access did not come back on: ${OU
 if [ -n "${ACC_IMAGE}" ]; then
   OUT="$(acc_call "${DRIVE}" '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"seen"}}')"
   grep -q 'Bearer mock-access' <<<"${OUT}" || fail "account server did not come back with agent access: ${OUT}"
-  # Removing an account ends its sign-in at the provider.
-  grep -q '^revoked$' <<<"$(acc remove google one@example.com)" || fail "removing an account did not revoke its sign-in"
-  docker exec "${ACC_NAME}" test ! -e /data/google/one@example.com.json || fail "removing an account left its sign-in"
+  # Before a new approval, the sign-in ends at the provider; the client stays.
+  grep -q '^revoked$' <<<"$(acc sign-out google one@example.com)" || fail "signing out did not revoke the sign-in"
+  grep -q 'google one@example.com drive+docs not-approved 123-smoke' <<<"$(acc status)" || fail "signing out kept the sign-in or lost the client: $(acc status)"
+  # Removing an account deletes what the box keeps for it, client included.
+  grep -q '^no-sign-in$' <<<"$(acc remove google one@example.com)" || fail "removing a signed-out account did not say it had no sign-in"
+  docker exec "${ACC_NAME}" test ! -e /data/google/one@example.com.json || fail "removing an account left its record"
+  docker exec "${ACC_NAME}" test ! -e /data/clients/123-smoke.apps.googleusercontent.com.json || fail "removing an account left its unused client"
 fi
 pass "access on again: agent endpoint sees Chromium's tabs"
 

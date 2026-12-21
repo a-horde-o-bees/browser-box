@@ -166,10 +166,11 @@ const TOOLS = [{
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 }];
 
-// "google/me@example.com/drive+docs,..." as [{ provider, account, services }].
+// "google/me@example.com/drive+docs,..." as [{ provider, account, services }];
+// "-" for the services means none are chosen yet.
 function accountList() {
   return ACCOUNTS.split(',').map((e) => e.replace(/\s/g, '').split('/')).filter((p) => p.length === 3 && p[0] && p[1] && p[2])
-    .map(([provider, account, services]) => ({ provider, account: account.toLowerCase(), services: services.split('+').filter(Boolean) }));
+    .map(([provider, account, services]) => ({ provider, account: account.toLowerCase(), services: services.split('+').filter((x) => x && x !== '-') }));
 }
 
 async function accountStates() {
@@ -185,6 +186,7 @@ const STATE_TEXT = {
   'not-approved': 'not approved yet',
   'approve-again': 'needs approving again for a service added since',
   'no-client': 'has no OAuth client yet',
+  'no-services': 'has no services chosen yet',
 };
 
 async function boxStatus() {
@@ -202,7 +204,7 @@ async function boxStatus() {
   for (const a of accounts) {
     const state = states[`${a.provider}/${a.account}`];
     const fix = state && state !== 'approved' ? ` The owner runs, on the box's computer: ./box account ${state === 'no-client' ? 'add' : 'auth'} ${a.provider} ${a.account}` : '';
-    lines.push(`- ${a.provider} ${a.account}: ${a.services.join(', ')}; ${STATE_TEXT[state] || 'approval unknown'}.${fix}`);
+    lines.push(`- ${a.provider} ${a.account}: ${a.services.join(', ') || 'no services'}; ${STATE_TEXT[state] || 'approval unknown'}.${fix}`);
     for (const service of a.services) {
       entries[`${service}-${a.account.replace(/[^a-z0-9]/g, '-')}`] = `${base}/accounts/${a.provider}/${a.account}/${service}`;
     }
