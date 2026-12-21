@@ -1006,9 +1006,7 @@ cmd_update() {
       | awk -F= '$1=="commit" { print $2 }')"
     if [ -n "${have}" ] && [ "${have}" = "${newest}" ]; then
       rm -rf "${tmp}"
-      info "Already up to date: ${have:0:7}, packaged $(release_get packaged), the newest"
-      info "published package. A change merged in the last few minutes is published"
-      info "once its tests pass, about five minutes later; run ./box update then."
+      info "Already up to date: ${have:0:7}, packaged $(release_get packaged)."
       return 0
     fi
     install_package "${tmp}/browser-box.tar.gz"

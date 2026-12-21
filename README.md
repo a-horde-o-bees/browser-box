@@ -321,7 +321,7 @@ Google challenges or locks accounts that seem to sign in from a new device or pl
 
 ## Updating
 
-`./box update` pulls the repository in a clone, or downloads the newest package; `./box update FILE` uses a package you downloaded. When the newest package is the one already installed, it says so and changes nothing; a change merged to `main` is published once its tests pass, about five minutes later. It keeps `.env` and the volumes, rebuilds, and restarts, so sign-ins carry over and only the Chromium version changes.
+`./box update` pulls the repository in a clone, or downloads the newest package; `./box update FILE` uses a package you downloaded. When the newest package is the one already installed, it says so and changes nothing. It keeps `.env` and the volumes, rebuilds, and restarts, so sign-ins carry over and only the Chromium version changes.
 
 ## Several boxes
 
