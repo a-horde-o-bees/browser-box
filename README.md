@@ -110,7 +110,7 @@ AI agent ─────── Cloudflare ───┘         ├─ /box/agent
    1. **Turn agent access off,** at `https://<address>/box/agent` (desktop login; works on a phone) or with `./box agent off`. Google has refused sign-ins from browsers open to automation. Chromium restarts and reopens its tabs.
    2. **Sign in, in the web desktop.** Set Chromium to *Continue where you left off*, then sign in to each account on its website. For Google, sign in at `gmail.com`, and add more accounts with your picture, then *Add another account*. Signing in to Chromium itself (sync) and *Add profile* are turned off, so everything stays in the one profile the agent uses. Password-manager extensions from the Chrome Web Store work; set the auto-lock to suit restarts.
    3. **Turn agent access back on,** with the same switch or `./box agent on`.
-8. **Connect an agent.** Setup writes `agent-handoff.md` in the box's folder; `./box handoff` writes it again, for example after adding an account's MCP servers. It holds no password. Give it to an agent in a session for the repository the box serves: it explains the box, the MCP servers to add, the rules, and how to get the MCP login without it appearing in a chat. If that repository is public, it also says how to keep the address out of it. On Windows, `explorer.exe .` opens the folder.
+8. **Connect an agent.** Setup writes `agent-handoff.md` in the box's folder, and every command that changes the box's address or accounts keeps it up to date. It holds no password. Give it to an agent in a session for the repository the box serves: it explains the box, the MCP servers to add, the rules, and how to get the MCP login without it appearing in a chat. If that repository is public, it also says how to keep the address out of it. On Windows, `explorer.exe .` opens the folder.
 
    In Claude Code on the web, Claude asks you to save the MCP login in a secure form, as the environment's network secret for the box's address, and adds to `.mcp.json`: `browser-box` (`/mcp`), `browser-box-person` (`/box/mcp`), and one entry for each account server, if set up. Other MCP clients send the MCP login as an `Authorization` header; the file says how.
 
@@ -165,7 +165,7 @@ To add a Google account:
    ```
 
    prints a link to Google's approval page. Copy it into the box's browser, in the web desktop. Make sure Google shows that account, switching to it if another is shown, then check the access listed and choose *Allow*. The link works for ten minutes, and only in the box's browser, because Google sends it back to the box's own `localhost`. An approval given as a different account is not kept.
-4. **Connect the agent:** `./box handoff` adds each address to `agent-handoff.md` as an entry for `.mcp.json`, with the same login. Add the entries to the agent's repository and start a new session: Claude Code reads `.mcp.json` only when a session starts.
+4. **Connect the agent:** `agent-handoff.md` now lists each address as an entry for `.mcp.json`, with the same login. Add the entries to the agent's repository and start a new session: Claude Code reads `.mcp.json` only when a session starts.
 
 - **What an agent can do** is what Google's servers offer for the access you approved. For Drive that is reading everything the account can, and changing only files made or opened through the server.
 - **Adding a service later:** `./box account add google me@example.com gmail`, then approve the account again.
@@ -234,7 +234,6 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | `./box agent off`, `./box agent on` | Turn agent access off (needed while signing in to Google) and on; the same as `/box/agent` |
 | `./box new-secret desktop\|mcp` | Replace the lost or leaked desktop or MCP login, and show the new one. `./box new-secrets`, the earlier name, still works |
 | `./box new-tunnel` | Replace the tunnel, same address |
-| `./box handoff` | Write `agent-handoff.md` again |
 | `./box update [FILE]` | Get the newest recipe (or a downloaded `browser-box.tar.gz`), rebuild, restart |
 | `./box logs` | Follow the logs |
 | `./box clean [DAYS]` | Delete agent tool output and files-folder files older than DAYS days (14) |
@@ -287,7 +286,7 @@ Start with `./box status`, then `./box logs`.
 | The agent's browser tools fail to connect | The computer is asleep or off, Docker is not running, or agent access is off (`/box/agent` or `./box agent on`). |
 | A blank window with only a back arrow, after *Add profile* or signing in to Chromium itself | Turn agent access off (and later on) to restart Chromium, then sign in on the website instead (Install, step 7). `./box update` brings the version that turns that option off. |
 | Google asks to verify, or refuses a sign-in | Sign in with agent access off, from the computer's usual network. |
-| An agent session does not show a new account's or service's tools | Claude Code reads `.mcp.json` only when a session starts. Add the entries from `./box handoff` to the agent's `.mcp.json`, then start a new session. In a cloud session, the new session must start from a branch that has them, usually the default branch once merged. |
+| An agent session does not show a new account's or service's tools | Claude Code reads `.mcp.json` only when a session starts. Add the entries from `agent-handoff.md` to the agent's `.mcp.json`, then start a new session. In a cloud session, the new session must start from a branch that has them, usually the default branch once merged. |
 | An account's calls answer "The browser box cannot use the google account…" | The account is not approved, its approval ended, or it does not cover that service. Run the `./box account auth` command the message names. |
 
 ## Removing a box

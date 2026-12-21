@@ -116,10 +116,11 @@ OUT="$(./box account auth google one@example.com)"; grep -q "^https://.*login_hi
 OUT="$(./box account list)"; grep -q "one@example.com: not approved yet" <<<"${OUT}" && grep -q "OAuth client: 123-selftest.apps.googleusercontent.com" <<<"${OUT}"
 OUT="$(./box accounts list)"; grep -q "one@example.com: not approved yet" <<<"${OUT}"  # the earlier name still works
 grep -q '^COMPOSE_PROFILES=accounts$' .env
-./box handoff; grep -q "http://localhost:${TEST_PORT}/accounts/google/one@example.com/drive" agent-handoff.md
+grep -q "http://localhost:${TEST_PORT}/accounts/google/one@example.com/drive" agent-handoff.md  # written by account add
 ./box account add google one@example.com gmail </dev/null
 grep -q '^BOX_ACCOUNTS=google/one@example.com/drive+docs+sheets+gmail$' .env
 OUT="$(./box account remove google one@example.com)"; grep -q "Removed one@example.com" <<<"${OUT}"
+if grep -q "/accounts/google/one@example.com/" agent-handoff.md; then echo "FAIL: agent-handoff.md still lists a removed account"; exit 1; fi
 grep -q '^BOX_ACCOUNTS=$' .env && grep -q '^COMPOSE_PROFILES=$' .env
 # A box from before account MCP servers: its old setting is cleared on update.
 echo 'BOX_GWS_ACCOUNTS=old@example.com' >> .env

@@ -10,7 +10,6 @@
 #                                 replace a lost or leaked desktop or MCP
 #                                 login (name which one)
 #   ./box new-tunnel              replace the tunnel, same address
-#   ./box handoff                 write agent-handoff.md, for an agent to use the box
 #   ./box update [FILE]           get the latest recipe (git pull, a download,
 #                                 or a browser-box.tar.gz you give it), rebuild
 #   ./box logs                    follow the box's logs
@@ -153,11 +152,11 @@ box_up() {
     env_set BOX_LOCAL_PORT "${port}"
     if [ "${port}" != "${first}" ]; then
       info "Port ${first} is in use on this computer, so this box now opens at http://localhost:${port}"
-      case "$(env_get BOX_HOSTNAME)" in
-        none|"") if [ -f "${DIR}/agent-handoff.md" ]; then write_handoff; info "agent-handoff.md has the new address."; fi ;;
-      esac
     fi
   fi
+  # agent-handoff.md follows every change that reaches the box: address,
+  # port, accounts.
+  write_handoff
   compose up -d
 }
 
@@ -515,8 +514,8 @@ summary() {
   printf '\n    To connect an agent (Claude Code or another): give it agent-handoff.md\n'
   printf '    from this folder, by pasting it into a session or attaching it. It\n'
   printf '    explains the box, its two MCP servers, the rules, and how to get the\n'
-  printf '    MCP login (username mcp) without it appearing in a chat.\n'
-  printf '    ./box handoff writes it again.\n'
+  printf '    MCP login (username mcp) without it appearing in a chat. The box keeps\n'
+  printf '    it up to date as its address and accounts change.\n'
   if grep -qi microsoft /proc/version 2>/dev/null; then
     printf '    To open the folder in Windows, run: explorer.exe .\n'
   fi
@@ -664,7 +663,6 @@ cmd_setup() {
   setup_secrets
   setup_tunnel
   start_box
-  write_handoff
   summary
 }
 
@@ -942,9 +940,9 @@ accounts_add() {
     info "$(accounts_base)/accounts/${provider}/${account}/${service}"
   done
   info "Next, approve its access once, in the box: ./box account auth ${provider} ${account}"
-  info "Then ./box handoff writes the addresses into agent-handoff.md. Add them to"
-  info "the agent's .mcp.json and start a new session: a session loads .mcp.json"
-  info "only when it starts."
+  info "agent-handoff.md now lists these addresses. Add them to the agent's"
+  info ".mcp.json and start a new session: a session loads .mcp.json only when it"
+  info "starts."
 }
 
 accounts_remove() {
@@ -970,6 +968,7 @@ accounts_remove() {
     info "Its OAuth client is deleted from the box too. To delete it at Google, use"
     info "Google Cloud console, Google Auth Platform, Clients." ;;
   esac
+  info "agent-handoff.md no longer lists it; remove its entries from the agent's .mcp.json."
 }
 
 # Opens the provider's approval page for an account in the box's browser,
@@ -1050,6 +1049,8 @@ cmd_update() {
   retire_gws
   box_up
   wait_for_local || die "The box did not come back up. See ./box logs"
+  # Written again by the new script, from the new recipe's text.
+  "${DIR}/box" handoff
   info "Updated; same volumes."
 }
 
@@ -1064,9 +1065,9 @@ case "${1:-}" in
   new-tunnel)  cmd_new_tunnel ;;
   update)      shift; cmd_update "$@" ;;
   logs)        need_env; compose logs -f --tail 100 ;;
-  handoff)     need_env; write_handoff; info "Wrote ${DIR}/agent-handoff.md" ;;
+  handoff)     need_env; write_handoff ;;  # used by update; every change writes it
   clean)       shift; cmd_clean "$@" ;;
   account)     shift; cmd_account "$@" ;;
   accounts)    shift; cmd_account "$@" ;;  # the earlier name, still accepted
-  *)           sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *)           sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac; exit $?  # on this line: update may replace this file while it runs
