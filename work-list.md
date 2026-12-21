@@ -61,7 +61,7 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 - One exception: when the account is not approved or its token is refused, the caller gets a plain message naming the `./box account auth` command, not the provider's sign-in challenge.
 - The container forwards only requests the front door marked, so a web page in the box's browser cannot use it directly.
 - Sign-in happens in the box's browser, finishes at the box's localhost, and is kept only if it was given as the account asked for.
-- A client per account is supported; an installed client can be reused.
+- One Google Cloud project and client per account, named `browserbox-<box>-<account>` and `browserbox-<box>`; the command gives the names. Every client is pasted with its secret.
 - Commands: `./box account list`, `add`, `auth`, `remove` (which revokes at Google). `./box update` retires the old Google Workspace settings.
 - General, built once: addresses, login check, access switch, header handling, token swap, forwarding, the refusal message, the log line per request, the volume, the commands. Per provider: sign-in, renewal, revoking, and the table of servers. Only Google's is built.
 
@@ -75,7 +75,7 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 - [ ] Drive's server asks for `drive.readonly` and `drive.file`, so it changes only files it created; Docs and Sheets edit anything the account can. Does Google's Drive server accept the full `drive` scope, and should a box offer it?
 - [ ] Measure what repeating Google's tool lists per account costs: `/context` in a session with two accounts' entries. Claude Code defers MCP tools past a threshold, so expect mostly tool names.
 - [ ] Do refresh tokens from a personal-mode client last? Google ends them after 7 days for some unverified apps. If so, each account needs approving weekly, which would be a serious flaw. Test: leave one account approved for 8 days.
-- [ ] What an agent sees when the daily limit runs out (5,000 requests a day per project per product; a client per account gives each account its own).
+- [ ] What an agent sees when the daily limit runs out (5,000 requests a day per project per product; the limit is per project, and each account has its own project).
 - [ ] Offer Google's reduced address `/mcp/v1self` (fewer tools, fewer approvals) as a per-account choice, or only the full one?
 - [ ] Later, when wanted: the provider kind for servers that follow the MCP standard's sign-in, and the kind for a fixed key.
 

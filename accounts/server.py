@@ -8,8 +8,6 @@ account's own MCP servers.
     status                         one line per account in BOX_ACCOUNTS
     client-set PROVIDER ACCOUNT    install an OAuth client for the account; reads
                                    the client ID and the secret, one line each
-    client-use PROVIDER ACCOUNT ID use a client that is already installed
-    clients                        the installed clients' IDs
     auth-url PROVIDER ACCOUNT      print the provider's approval link
     remove PROVIDER ACCOUNT        revoke the sign-in at the provider and delete it
 
@@ -448,15 +446,6 @@ def client_use(provider, account, client_id):
     print(client_id)
 
 
-def clients():
-    try:
-        for name in sorted(os.listdir(os.path.join(DATA, "clients"))):
-            if name.endswith(".json"):
-                print(name[:-5])
-    except OSError:
-        pass
-
-
 def auth_url(provider, account):
     provider, account = known(provider, account)
     services = configured().get((provider, account))
@@ -525,8 +514,8 @@ def remove(provider, account):
             pass
 
 
-COMMANDS = {"serve": serve, "status": status, "clients": clients, "client-set": client_set,
-            "client-use": client_use, "auth-url": auth_url, "remove": remove}
+COMMANDS = {"serve": serve, "status": status, "client-set": client_set,
+            "auth-url": auth_url, "remove": remove}
 
 if __name__ == "__main__":
     command = COMMANDS.get(sys.argv[1] if len(sys.argv) > 1 else "serve")

@@ -152,17 +152,12 @@ To add a Google account:
    ```
 
    That gives it Drive, Docs, and Sheets. To choose, name the services: any of `drive docs sheets slides gmail calendar tasks`. The first account restarts the browser once, which reopens its tabs.
-2. **Give it an OAuth client,** when the command asks for one: a *Desktop app* client marked **Use this client for an AI-powered agent**. Paste its ID and secret at the prompt. The secret shows in the terminal as you paste it; it goes into the `<name>-accounts` volume only, and no file holding it is left in the box's folder.
+2. **Make its project and OAuth client,** when the command asks. Each account gets its own Google Cloud project and client, so it has its own daily limit and its own name on Google's approval page. Use your own browser, not the box's: agents can read the box's screen. Sign in to Google as that account; if a page shows another, switch with the picture at the top right. The command gives the names to use, made from the box's name and the part of the address before the `@`, such as `browserbox-nkcc-admin` for `admin@…` in the box `nkcc`.
+   1. **Create the project** at [`console.cloud.google.com/projectcreate`](https://console.cloud.google.com/projectcreate), named `browserbox-<box>-<account>`. Leave *Organization* and *Location* as Google fills them in: the account's Google Workspace organization, or *No organization* for a Gmail account. Google allows 30 characters, so the command shortens longer names.
+   2. **Create the client** at the [Google OAuth client page](#addresses). *Select Project:* that project. *Application type:* Desktop app. *Name:* `browserbox-<box>`. Keep *Use this client for an AI-powered agent*, agree to the policy, and create it.
+   3. **Paste its ID and secret** at the prompt. Google shows the secret only then. It shows in the terminal as you paste it, goes into the `<name>-accounts` volume only, and no file holding it is left in the box's folder.
 
-   - **A client you already have:** paste its ID and the secret you saved. Google shows a client's secret only when it is created, so a client whose secret you did not save cannot be used; make a new one.
-   - **A client already installed in this box,** for another account: paste its ID and leave the secret empty. The command lists them.
-   - **A new client:** use your own browser, not the box's: agents can read the box's screen. Sign in to Google as that account; if a page shows another, switch with the picture at the top right.
-     1. **Choose the project** at [`console.cloud.google.com/cloud-resource-manager`](https://console.cloud.google.com/cloud-resource-manager). Use one listed there, or choose *Create project* and give it a name you will recognize: Google's approval page in step 3 shows it. Creating the project on the client page instead names it `personal-mode-app`, with no choice.
-     2. **Create the client** at the [Google OAuth client page](#addresses), the link the command shows. Under *Select Project*, choose that project. Keep *Application type: Desktop app* and *Use this client for an AI-powered agent*, agree to the policy, and create it. Copy its ID and secret.
-
-   To rename what Google's approval page shows later, edit the project's *Google Auth Platform → Branding*. To replace a client pasted wrongly, remove the account and add it again.
-
-   A client made this way serves only the account that made it, so each account gets its own. A Desktop client made in a Google Workspace organization with *Audience: Internal* serves that organization's accounts: for the next one, paste its ID and leave the secret empty.
+   The client serves only the account that made it. To replace a client pasted wrongly, remove the account and add it again. To rename what Google's approval page shows, edit the project's *Google Auth Platform → Branding*.
 3. **Approve the account,** once. It must be signed in to Google in the box's browser (Install, step 7). Then
 
    ```bash
@@ -201,8 +196,9 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | Address | What it is for |
 |---|---|
 | `https://github.com/a-horde-o-bees/browser-box/releases/latest/download/browser-box.tar.gz` | The newest box package |
-| `https://console.cloud.google.com/cloud-resource-manager` | Your Google Cloud projects: choose one, or create one with a name you pick, before making a client |
-| `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true` | Google OAuth client page: make an account's client (Account MCP servers, step 2), in a project chosen first. Open it signed in as that account. It turns on the Workspace, Workspace MCP and Tasks MCP APIs, selects *Desktop app* and *Use this client for an AI-powered agent*, and asks for a project, existing or new. It makes a new client each time |
+| `https://console.cloud.google.com/projectcreate` | Create a Google Cloud project, one per account, before making its client |
+| `https://console.cloud.google.com/cloud-resource-manager` | Your Google Cloud projects, to find or delete one |
+| `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true` | Google OAuth client page: make an account's client (Account MCP servers, step 2), in the account's project, made first. Open it signed in as that account. It turns on the Workspace, Workspace MCP and Tasks MCP APIs, selects *Desktop app* and *Use this client for an AI-powered agent*, and asks for the project. It makes a new client each time |
 | `https://console.cloud.google.com/auth/clients` | The project's OAuth clients, to delete one |
 | `https://console.cloud.google.com/auth/branding` | The project's app name, which Google's approval page shows |
 | `https://myaccount.google.com/connections` | The apps an account has approved, to end a box's sign-in by hand when `./box account remove` says Google did not confirm it |
@@ -236,7 +232,7 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | `./box up`, `./box down` | Start, stop; volumes are kept |
 | `./box status` | Containers, whether the box answers locally and at its address, agent access, recipe version, last boot |
 | `./box agent off`, `./box agent on` | Turn agent access off (needed while signing in to Google) and on; the same as `/box/agent` |
-| `./box new-secrets [desktop\|mcp]` | Replace a lost or leaked login, and show the new one |
+| `./box new-secret desktop\|mcp` | Replace the lost or leaked desktop or MCP login, and show the new one. `./box new-secrets`, the earlier name, still works |
 | `./box new-tunnel` | Replace the tunnel, same address |
 | `./box handoff` | Write `agent-handoff.md` again |
 | `./box update [FILE]` | Get the newest recipe (or a downloaded `browser-box.tar.gz`), rebuild, restart |
@@ -265,8 +261,8 @@ The box restarts after a reboot with no one present, so what it needs at start s
 
 | Lost | Do | What changes |
 |---|---|---|
-| Desktop login | `./box new-secrets desktop` | Nothing in the browser |
-| MCP login | `./box new-secrets mcp`, then give the agent the new one (in Claude Code on the web, the environment's network secret) | Nothing in the browser |
+| Desktop login | `./box new-secret desktop` | Nothing in the browser |
+| MCP login | `./box new-secret mcp`, then give the agent the new one (in Claude Code on the web, the environment's network secret) | Nothing in the browser |
 | Tunnel credentials, or a leak suspected | `./box new-tunnel` (one Cloudflare sign-in) | Old tunnel deleted; same address; the agent's settings unchanged |
 | The folder | Get the box again, copy `.env.example` to `.env`, set the same `BOX_NAME` and `BOX_HOSTNAME`, run `./box setup` | Finds the volumes: the same browser and tunnel; new logins. Add accounts' MCP servers again with `./box account add` |
 | The `<name>-accounts` volume | `./box account add` and `./box account auth` for each account | Nothing in the browser |

@@ -123,7 +123,8 @@ OUT="$(./box account remove google one@example.com)"; grep -q "Removed one@examp
 grep -q '^BOX_ACCOUNTS=$' .env && grep -q '^COMPOSE_PROFILES=$' .env
 # A box from before account MCP servers: its old setting is cleared on update.
 echo 'BOX_GWS_ACCOUNTS=old@example.com' >> .env
-./box new-secrets mcp </dev/null
+./box new-secret mcp </dev/null
+if ./box new-secret </dev/null >/dev/null 2>&1; then echo "FAIL: ./box new-secret ran without saying which login"; exit 1; fi
 OUT="$(./box update "${PACKAGE}")"; grep -q "Google Workspace has moved" <<<"${OUT}"
 grep -q '^BOX_GWS_ACCOUNTS=$' .env
 ./box down

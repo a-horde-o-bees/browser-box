@@ -6,9 +6,9 @@
 #   ./box up | down               start | stop (the browser profile is kept)
 #   ./box status                  containers, local and public checks, last boot
 #   ./box agent on|off            agent access (off while signing in to Google)
-#   ./box new-secrets [desktop|mcp]
+#   ./box new-secret desktop|mcp
 #                                 replace a lost or leaked desktop or MCP
-#                                 login (both if neither is named)
+#                                 login (name which one)
 #   ./box new-tunnel              replace the tunnel, same address
 #   ./box handoff                 write agent-handoff.md, for an agent to use the box
 #   ./box update [FILE]           get the latest recipe (git pull, a download,
@@ -343,7 +343,7 @@ show_logins() {
   local entry label user value answer file dir here host port
   [ "${#NEW_LOGINS[@]}" -gt 0 ] || return 0
   if ! interactive; then
-    info "New login made but not shown (no terminal). Run ./box new-secrets in a terminal to get one you can use."
+    info "New login made but not shown (no terminal). Run ./box new-secret desktop or ./box new-secret mcp in a terminal to get one you can use."
     return 0
   fi
   printf '\n    Save these in your password manager. They are shown only now: this\n'
@@ -400,9 +400,9 @@ show_logins() {
 setup_secrets() {
   say "Logins"
   if [ -z "$(env_get BOX_GUI_HASH)" ]; then new_secret desktop
-  else info "Desktop login: kept (lost it? ./box new-secrets desktop)"; fi
+  else info "Desktop login: kept (lost it? ./box new-secret desktop)"; fi
   if [ -z "$(env_get BOX_MCP_HASH)" ]; then new_secret mcp
-  else info "MCP login: kept (lost it? ./box new-secrets mcp)"; fi
+  else info "MCP login: kept (lost it? ./box new-secret mcp)"; fi
   show_logins
 }
 
@@ -590,7 +590,7 @@ With an environment variable, the agent can read the password, so a web page tha
 
 - Use the agent's own secret store if it has one. Otherwise have the variable filled from the owner's password manager when the agent starts (for example 1Password's `op run`), not saved in a file.
 - The owner can leave agent access off at `@BASE@/box/agent` while no agent needs the box; a leaked password then reaches nothing.
-- If a leak is suspected, the owner runs `./box new-secrets mcp`, which replaces the password at once.
+- If a leak is suspected, the owner runs `./box new-secret mcp`, which replaces the password at once.
 
 For Claude Code, the repository's `.mcp.json`:
 
@@ -668,19 +668,18 @@ cmd_setup() {
   summary
 }
 
-cmd_new_secrets() {
-  local which="${1:-both}"
+cmd_new_secret() {
+  local which="${1:-}"
   need_env; need_docker; need_image
   case "${which}" in
     desktop|mcp) new_secret "${which}" ;;
-    both) new_secret desktop; new_secret mcp ;;
-    *) die "Usage: ./box new-secrets [desktop|mcp]" ;;
+    *) die "Usage: ./box new-secret desktop|mcp (the desktop login, for people, or the MCP login, for agents)" ;;
   esac
   show_logins
   compose up -d --force-recreate browser
   wait_for_local || die "The box did not come back up. See ./box logs"
   info "The old login no longer works. The browser and its sign-ins are unchanged."
-  if [ "${which}" != desktop ]; then
+  if [ "${which}" = mcp ]; then
     info "Give the agent the new MCP login where it keeps it (for Claude Code on the web, the environment's network secret)."
   fi
 }
@@ -853,6 +852,15 @@ accounts_args() {
   printf '%s' "${account}"
 }
 
+# The Google Cloud project name suggested for an account:
+# browserbox-<box>-<the part of the address before the @>, in the letters,
+# digits and hyphens Google allows, at most its 30 characters.
+accounts_project_name() {
+  local local_part
+  local_part="$(printf '%s' "${1%%@*}" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-')"
+  printf 'browserbox-%s-%s' "$(name)" "${local_part}" | cut -c1-30 | sed 's/-*$//'
+}
+
 # Installs the account's OAuth client (a Google Cloud "Desktop app" client
 # marked for use by an AI-powered agent) in the accounts volume. It asks for
 # the client ID and secret, pasted from Google's dialog in a terminal on
@@ -861,38 +869,29 @@ accounts_args() {
 # could read it, and no copy is left in a file. The secret goes to the
 # volume on the container's input, never on a command line.
 accounts_client() {
-  local provider="$1" account="$2" id secret existing
-  existing="$(accounts_run clients 2>/dev/null || true)"
+  local provider="$1" account="$2" id secret project client
+  project="$(accounts_project_name "${account}")"
+  client="browserbox-$(name)"
   if [ -t 0 ]; then
     say "Google OAuth client for ${account}"
-    info "Each account needs an OAuth client that Google lets it use: a \"Desktop"
-    info "app\" client marked for use by an AI-powered agent. Paste its ID and"
-    info "secret here. The secret shows as you paste it, so you can see it"
-    info "arrived; it is kept only in the $(name)-accounts volume."
-    info ""
-    info "If you have such a client and its secret, paste them now. Google shows a"
-    info "client's secret only when it is created, so with no saved secret, make a"
-    info "new client. Use your own browser (not the box's: agents can read the box's"
-    info "screen and its downloads), signed in to Google as ${account}; if a page"
-    info "shows another account, switch with the picture at the top right."
-    info "  1. Choose the project, at"
-    info "       https://console.cloud.google.com/cloud-resource-manager"
-    info "     Use one listed there, or choose Create project and give it a name you"
-    info "     will recognize: Google's approval page shows it. (Creating the project"
-    info "     on the client page in step 2 names it personal-mode-app, with no"
-    info "     choice.)"
+    info "Each account gets its own Google Cloud project and OAuth client, so it"
+    info "has its own daily limit and its own name on Google's approval page. Make"
+    info "them in your own browser (not the box's: agents can read the box's screen"
+    info "and its downloads), signed in to Google as ${account}; if a page shows"
+    info "another account, switch with the picture at the top right."
+    info "  1. Create the project, at"
+    info "       https://console.cloud.google.com/projectcreate"
+    info "     Project name: ${project}"
+    info "     Leave Organization and Location as Google fills them in: your Google"
+    info "     Workspace organization, or No organization for a Gmail account."
     info "  2. Create the client, at"
     info "       https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true"
-    info "     Under Select Project, choose that project. Keep Application type"
-    info "     \"Desktop app\" and \"Use this client for an AI-powered agent\", agree to"
-    info "     the policy, and create it. Copy its ID and secret."
-    if [ -n "${existing}" ]; then
-      info ""
-      info "Or use a client already installed in this box: paste its ID and leave the"
-      info "secret empty. (One made in a Google Workspace organization with Audience:"
-      info "Internal serves all of that organization's accounts.)"
-      printf '%s\n' "${existing}" | sed 's/^/      /'
-    fi
+    info "     Select Project: ${project}. Application type: Desktop app."
+    info "     Name: ${client}. Keep \"Use this client for an AI-powered agent\","
+    info "     agree to the policy, and create it."
+    info "  3. Paste its ID and secret here. Google shows the secret only now. It"
+    info "     shows here as you paste it, so you can see it arrived, and is kept"
+    info "     only in the $(name)-accounts volume."
     read -r -p "  Client ID: " id
     read -r -p "  Client secret: " secret
   else
@@ -902,13 +901,9 @@ accounts_client() {
   id="$(printf '%s' "${id}" | tr -d '[:space:]')"
   secret="$(printf '%s' "${secret}" | tr -d '[:space:]')"
   [ -n "${id}" ] || return 1
-  if [ -z "${secret}" ]; then
-    accounts_run client-use "${provider}" "${account}" "${id}" >/dev/null \
-      || die "That client is not installed, so a secret is needed too. Nothing was changed."
-  else
-    printf '%s\n%s\n' "${id}" "${secret}" | accounts_run_in client-set "${provider}" "${account}" >/dev/null \
-      || die "The OAuth client was not installed."
-  fi
+  [ -n "${secret}" ] || die "A client secret is needed too. Nothing was changed."
+  printf '%s\n%s\n' "${id}" "${secret}" | accounts_run_in client-set "${provider}" "${account}" >/dev/null \
+    || die "The OAuth client was not installed."
   secret=""
   info "OAuth client ${id} is set for ${account}, in the $(name)-accounts volume."
 }
@@ -1064,7 +1059,8 @@ case "${1:-}" in
   down)        need_env; compose down; info "Stopped. The volumes are kept." ;;
   status)      cmd_status ;;
   agent)       shift; cmd_agent "$@" ;;
-  new-secrets) shift; cmd_new_secrets "$@" ;;
+  new-secret)  shift; cmd_new_secret "$@" ;;
+  new-secrets) shift; cmd_new_secret "$@" ;;  # the earlier name, still accepted
   new-tunnel)  cmd_new_tunnel ;;
   update)      shift; cmd_update "$@" ;;
   logs)        need_env; compose logs -f --tail 100 ;;
