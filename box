@@ -761,7 +761,7 @@ accounts_args() {
   printf '%s' "${account}"
 }
 
-# The OAuth client name for an account, so each client in Google Cloud
+# The OAuth client and project name suggested for an account, so each in Google Cloud
 # console says which box and account it serves:
 # browserbox-<box>-<the part of the address before the @>, in letters,
 # digits and hyphens, at most 30 characters.
@@ -790,10 +790,14 @@ accounts_client() {
     info "picture at the top right."
     info "  1. Open"
     info "       https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true"
-    info "  2. Select Project: Create a new project (Google names it). Application"
-    info "     type: Desktop app. Name: ${client}. Keep \"Use this client for an"
-    info "     AI-powered agent\", agree to the policy, and create it."
-    info "  3. Paste its ID and secret here. Google shows the secret only now. It"
+    info "  2. Select Project: Create a new project. Name it as you like, if the page"
+    info "     asks; Google's approval page shows it. Suggested: ${client}, or"
+    info "     the page's own personal-mode-app. Leave the other project fields as"
+    info "     Google fills them in."
+    info "  3. Application type: Desktop app. Name it as you like; suggested:"
+    info "     ${client}. Keep \"Use this client for an AI-powered agent\","
+    info "     agree to the policy, and create it."
+    info "  4. Paste its ID and secret here. Google shows the secret only now. It"
     info "     shows here as you paste it, so you can see it arrived, and is kept"
     info "     only in the $(name)-accounts volume."
     read -r -p "  Client ID: " id
