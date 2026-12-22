@@ -61,7 +61,7 @@ Merged 2026-12-19, replacing workspace-mcp. In use since 2026-12-20 on the owner
 - One exception: when the account is not approved or its token is refused, the caller gets a plain message naming the `./box account auth` command, not the provider's sign-in challenge.
 - The container forwards only requests the front door marked, so a web page in the box's browser cannot use it directly.
 - Sign-in happens in the box's browser, finishes at the box's localhost, and is kept only if it was given as the account asked for.
-- One OAuth client per account, made on Google's personal-mode page with a new project, both named `browserbox-<box>-<account>` for a Workspace account, where the page lets the project be named; the command gives the name. Every client is pasted with its secret.
+- One OAuth client per account, made on Google's personal-mode page with a new project, named as the owner likes; the command suggests `browserbox-<box>-<account>` for both, or `personal-mode-app` for the project. Every client is pasted with its secret.
 - Services are Google's nine generally available Workspace MCP servers. At approval the box reads the access each chosen server accepts from its protected resource metadata and asks for all of it; limits are left to the client's tool rules and Google's approvals.
 - `add` sets up the account and its client only. `auth` asks which services it should have, ends any earlier sign-in at Google, and prints the link for exactly those; running it again changes them. One list: what is approved is what the box serves.
 - Commands: `./box account list`, `add`, `auth`, `remove` (which revokes at Google). `./box update` retires the old Google Workspace settings.
