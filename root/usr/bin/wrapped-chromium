@@ -5,20 +5,35 @@
 #  - debugging port for agents only while agent access is on (box-agent
 #    keeps that in /config/box/agent-access), bound to 127.0.0.1 so only the
 #    box's own services can reach it
-#  - starts Chromium again when box-agent switches agent access, since the
-#    port can only be opened or closed when Chromium starts
+#  - always running: when Chromium exits, because its last tab or window
+#    was closed (by a person or an agent), it crashed, or box-agent switched
+#    agent access (the port opens or closes only when Chromium starts), it
+#    is started again. Started a second time, as from the desktop's menu,
+#    this opens a window in the running Chromium instead.
 
 BIN=/usr/bin/chromium
 PROFILE_DIR=/config/browser-profile
 STATE=/config/box/agent-access
 RELAUNCH=/config/box/relaunch-chromium
+LOCK=/config/box/chromium.lock
 
 WAYLAND=()
 if [ "${PIXELFLUX_WAYLAND,,}" == "true" ]; then
   WAYLAND=(--ozone-platform=wayland)
 fi
 
+mkdir -p /config/box
+exec 9>"${LOCK}"
+if ! flock -n 9; then
+  # Another copy of this launcher keeps Chromium running: ask it for a
+  # window. Between its restarts, leave the start to it, so that Chromium
+  # always gets the launcher's settings.
+  pgrep -x chromium > /dev/null || exit 0
+  exec ${BIN} --no-sandbox --user-data-dir="${PROFILE_DIR}" "${WAYLAND[@]}" "$@" > /dev/null 2>&1
+fi
+
 while true; do
+  started=${SECONDS}
   # Clear stale lock files left by an unclean stop.
   if ! pgrep -x chromium > /dev/null; then
     rm -f "${PROFILE_DIR}"/Singleton*
@@ -41,13 +56,16 @@ while true; do
     --user-data-dir="${PROFILE_DIR}" \
     "${WAYLAND[@]}" \
     "${AGENT_FLAGS[@]}" \
-    "$@" > /dev/null 2>&1
+    "$@" > /dev/null 2>&1 9>&-
 
-  # Closed by a person: stay closed. Closed by box-agent: start again once
-  # the old processes are gone.
-  [ -e "${RELAUNCH}" ] || break
+  # Start again once the old processes are gone. A Chromium that will not
+  # stay up is retried every ten seconds, not in a tight loop; a switch of
+  # agent access is never held back.
   for _ in $(seq 1 40); do
     pgrep -x chromium > /dev/null || break
     sleep 0.5
   done
+  if [ ! -e "${RELAUNCH}" ] && [ $((SECONDS - started)) -lt 10 ]; then
+    sleep 10
+  fi
 done

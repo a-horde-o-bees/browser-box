@@ -124,8 +124,10 @@ need_image() {
 # Docker sometimes loses track of its own saved build steps, and the build
 # then fails with errors such as "parent snapshot ... does not exist".
 # Emptying that cache fixes it, so say how.
+# Builds the images, fetching the newest base images first, so each build
+# brings the newest Chromium the base image has.
 build_image() {
-  compose build && return 0
+  compose build --pull && return 0
   die "The build failed. If the error mentions a snapshot or the build cache,
     empty Docker's build cache, then run this command again:
       docker builder prune -af
@@ -992,8 +994,21 @@ install_package() {
   fi
 }
 
+# True when the browser image's base, which carries Chromium, has nothing
+# newer to download. Docker fetches it if there is.
+base_image_current() {
+  local base out
+  base="$(awk '$1=="FROM" { print $2; exit }' "${DIR}/Dockerfile")"
+  out="$(docker pull "${base}" 2>&1)" || return 1
+  grep -q "Image is up to date" <<<"${out}"
+}
+
+chromium_version() {
+  compose exec -T browser chromium --version 2>/dev/null | awk '{ print "Chromium " $2 }'
+}
+
 cmd_update() {
-  local tmp have newest
+  local tmp have newest version
   need_env
   need_docker
   ensure_accounts_volume
@@ -1010,11 +1025,17 @@ cmd_update() {
       | awk -F= '$1=="commit" { print $2 }')"
     if [ -n "${have}" ] && [ "${have}" = "${newest}" ]; then
       rm -rf "${tmp}"
-      info "Already up to date: ${have:0:7}, packaged $(release_get packaged)."
-      return 0
+      if base_image_current; then
+        version="$(chromium_version)"
+        info "Already up to date: ${have:0:7}, packaged $(release_get packaged), with the"
+        info "newest Chromium its image offers${version:+ (${version})}."
+        return 0
+      fi
+      info "The box is up to date (${have:0:7}), but a newer Chromium image is out."
+    else
+      install_package "${tmp}/browser-box.tar.gz"
+      rm -rf "${tmp}"
     fi
-    install_package "${tmp}/browser-box.tar.gz"
-    rm -rf "${tmp}"
   fi
   build_image
   retire_gws

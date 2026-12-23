@@ -294,6 +294,34 @@ if [ -n "${ACC_IMAGE}" ]; then
 fi
 pass "access on again: agent endpoint sees Chromium's tabs"
 
+# Chromium closed, as when its last tab is closed: it starts again by
+# itself. A second launch, as from the desktop's menu, starts no second
+# launcher.
+main_chromium() {
+  for pid in $(docker exec "${NAME}" pgrep -x chromium); do
+    docker exec "${NAME}" grep -qa -- '--type=' "/proc/${pid}/cmdline" 2>/dev/null || { echo "${pid}"; return; }
+  done
+}
+OLD="$(main_chromium)"
+[ -n "${OLD}" ] || fail "no Chromium main process found"
+docker exec "${NAME}" kill -TERM "${OLD}"
+BACK=0
+for _ in $(seq 1 40); do
+  NEW="$(main_chromium || true)"
+  if [ -n "${NEW}" ] && [ "${NEW}" != "${OLD}" ] && debug_port_open; then BACK=1; break; fi
+  sleep 1
+done
+[ "${BACK}" = 1 ] || fail "Chromium did not start again after it was closed"
+for _ in $(seq 1 30); do
+  OUT="$(mcp_tabs || true)"
+  grep -q '(current)' <<<"${OUT}" && break
+  sleep 2
+done
+grep -q '(current)' <<<"${OUT}" || fail "the agent endpoint did not reach Chromium after it started again: ${OUT}"
+docker exec -u abc "${NAME}" timeout 20 wrapped-chromium || fail "a second launch did not return"
+[ "$(docker exec "${NAME}" pgrep -fc 'bash /usr/bin/wrapped-chromium')" = 1 ] || fail "a second launch left two launchers"
+pass "Chromium closed: it starts again by itself, agents reach it, and a second launch starts no second launcher"
+
 # The switch also applies after a restart that finds it off.
 docker exec "${NAME}" test ! -e /config/box/agent-off || fail "agent-off marker left while access is on"
 
