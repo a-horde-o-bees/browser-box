@@ -140,6 +140,8 @@ const INSTRUCTIONS = `This browser box is a persistent Chromium signed in to rea
 - When a site shows a CAPTCHA, a sign-in, a "verify it's you" check, or anything else only the account owner should do, do not try to get past it. Call hand_to_person, give the person the link it returns, and wait until they say they are done.
 - Never ask anyone for a password in the chat.
 
+Closing the last tab closes the browser; it starts again by itself within a few seconds, and the Playwright tools reach it again.
+
 Setup: at the start of a session that uses this box, call box_status once. It lists the .mcp.json entries the box expects, including one per account and service, and whether each account is approved. Compare them with the repository's .mcp.json by address. If any differ, tell the person what differs and offer to change .mcp.json; make the change only with their go-ahead. MCP servers load only when a session starts, so after a change tell them a new session is needed to use it; in a cloud session, the change must also be on the branch the new session starts from, usually the default branch once merged.
 
 Files: the browser saves downloads to ${FILES}, and browser_file_upload takes files from there. ${boxLink()}box/files moves files between you and that folder, with the same login as this server: GET /box/files lists them (with the path to give browser_file_upload), GET or PUT /box/files/NAME downloads or uploads one (NAME URL-encoded, no slashes, up to ${FILES_MAX / 1024 / 1024} MB), DELETE /box/files/NAME removes it.`;

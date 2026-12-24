@@ -296,6 +296,7 @@ Start with `./box status`, then `./box logs`.
 | The address shows Cloudflare error 1033, or does not answer while `localhost` does | The tunnel is not connected. Check `./box status`; if the tunnel container is running and it still fails, `./box new-tunnel`. |
 | Setup stopped partway, or the Cloudflare sign-in timed out | Run `./box setup` again; it keeps what is done. |
 | The agent's browser tools fail to connect | The computer is asleep or off, Docker is not running, or agent access is off (`/box/agent` or `./box agent on`). |
+| The browser closed, for example after its last tab was closed | Nothing to do: it starts again by itself within a few seconds. |
 | A blank window with only a back arrow, after *Add profile* or signing in to Chromium itself | Turn agent access off (and later on) to restart Chromium, then sign in on the website instead (Install, step 7). `./box update` brings the version that turns that option off. |
 | Google asks to verify, or refuses a sign-in | Sign in with agent access off, from the computer's usual network. |
 | An agent session does not show a new account's or service's tools | Claude Code reads `.mcp.json` only when a session starts. Ask the agent to call `box_status` and update `.mcp.json` from it, then start a new session. In a cloud session, the new session must start from a branch that has them, usually the default branch once merged. |
@@ -322,7 +323,9 @@ Google challenges or locks accounts that seem to sign in from a new device or pl
 
 ## Updating
 
-`./box update` pulls the repository in a clone, or downloads the newest package; `./box update FILE` uses a package you downloaded. When the newest package is the one already installed, it says so and changes nothing. It keeps `.env` and the volumes, rebuilds, and restarts, so sign-ins carry over and only the Chromium version changes.
+`./box update` pulls the repository in a clone, or downloads the newest package; `./box update FILE` uses a package you downloaded. It keeps `.env` and the volumes, rebuilds, and restarts, so sign-ins carry over.
+
+**Chromium updates come only this way.** Chromium is Debian's package inside linuxserver.io's image, which is rebuilt when Debian ships a new version, security fixes included; Chromium's own updater is off. Each rebuild fetches the newest image. When the box's package has not changed, `./box update` still checks for a newer image: with one, it rebuilds and restarts; without, it says the box and Chromium are up to date and changes nothing. Run it at least weekly. `./box status` shows the running version.
 
 ## Several boxes
 
@@ -364,7 +367,7 @@ The box gives these to the agent itself, as the instructions of its `browser-box
 | `compose.yaml` | The box, its tunnel, and the `accounts` container; the volumes; the local port, bound to this computer only |
 | `.env.example` | Template for `.env`, which `./box setup` fills in and git ignores |
 | `accounts/` | The accounts container: its image; `server.py`, which forwards each account's MCP calls to its provider with that account's token and finishes sign-ins; and `mock-google.py`, a stand-in for Google that the tests use |
-| `root/usr/bin/wrapped-chromium` | Starts Chromium with the persistent profile; debugging port on 127.0.0.1 only while agent access is on; starts it again when the access switches |
+| `root/usr/bin/wrapped-chromium` | Keeps Chromium running with the persistent profile, starting it again whenever it closes (its last tab closed, a crash, or the access switch); debugging port on 127.0.0.1 only while agent access is on |
 | `root/etc/chromium/policies/managed/browser-box.json` | Turns off Chromium's own sign-in (sync) and *Add profile*; sets the download folder to the files folder |
 | `root/usr/bin/box-agent` | Turns agent access on or off (kept in the profile volume) and restarts Chromium to match |
 | `root/usr/bin/box-clean` | Deletes agent tool output, and with `--files` files-folder files, older than a number of days |
@@ -372,6 +375,6 @@ The box gives these to the agent itself, as the instructions of its `browser-box
 | `root/etc/caddy/Caddyfile` | Front door: `/mcp`, `/box/mcp`, `/box/files`, `/box/boot-log`, and `/accounts/` need the MCP login, everything else the desktop login, each checked against its hash |
 | `root/custom-cont-init.d/` | Start-up steps: the per-start identity line, the front door's route to the accounts container and its sign-in callback, and the files folder |
 | `root/custom-services.d/` | Runs Caddy, Playwright MCP (only while agent access is on), the helper, and the daily cleanup of agent tool output |
-| `smoke-test.sh` | Runs a throwaway copy of an image and checks the logins, agent access to Chromium, the hand-over tool, the files folder, the cleanup, the account pass-through against a stand-in for Google, the access switch, restart persistence, and that no password lands on the volume |
+| `smoke-test.sh` | Runs a throwaway copy of an image and checks the logins, agent access to Chromium, the hand-over tool, the files folder, the cleanup, the account pass-through against a stand-in for Google, the access switch, Chromium starting again after it closes, restart persistence, and that no password lands on the volume |
 | `box-release` | Only in the download: where and when it was packaged |
 | `.github/workflows/test.yml` | Packages the box, tests the unpacked package, and on `main` publishes it as the latest release |
