@@ -34,7 +34,7 @@ Problems an agent runs into when it works with your accounts, and what a box doe
 ```
 your browser ──localhost:8080──┐
                                ├─ Caddy ─┬─ web desktop (desktop login) ────── Chromium ── volume: profile, sign-ins
-AI agent ─────── Cloudflare ───┘         ├─ /box/agent (desktop login): agent access on/off ────┤
+AI agent ─────── Cloudflare ───┘         ├─ /box/agent (desktop login): agent access, restart ─┤
                  Tunnel                  ├─ /mcp (MCP login) ─ Playwright MCP ──────────────────┤
                                          ├─ /box/mcp (MCP login) ─ hand_to_person ──────────────┤
                                          ├─ /box/files (MCP login) ─ files folder ──────────────┘
@@ -197,7 +197,7 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 |---|---|---|
 | `http://localhost:<port>` | Desktop | The web desktop, from the box's computer |
 | `https://<address>` | Desktop | The web desktop, from anywhere |
-| `https://<address>/box/agent` | Desktop | Agent access on and off |
+| `https://<address>/box/agent` | Desktop | Agent access on and off, and *Restart the browser*; made for a phone |
 | `https://<address>/mcp` | MCP | Playwright MCP, the browser |
 | `https://<address>/box/mcp` | MCP | The box's rules and its tools: `hand_to_person` and `box_status` |
 | `https://<address>/box/files` | MCP | The files folder |
@@ -244,6 +244,7 @@ Every address the box or this README sends you to. `<address>` is the box's publ
 | `./box up`, `./box down` | Start, stop; volumes are kept |
 | `./box status` | Containers, whether the box answers locally and at its address, agent access, recipe version, last boot |
 | `./box agent off`, `./box agent on` | Turn agent access off (needed while signing in to Google) and on; the same as `/box/agent` |
+| `./box restart-browser` | Close the browser and start it again, with its tabs; the same as *Restart the browser* at `/box/agent` |
 | `./box new-secret desktop\|mcp` | Replace the lost or leaked desktop or MCP login, and show the new one. `./box new-secrets`, the earlier name, still works |
 | `./box new-tunnel` | Replace the tunnel, same address |
 | `./box update [FILE]` | Get the newest recipe (or a downloaded `browser-box.tar.gz`), rebuild, restart; says so and changes nothing when the newest package is the one installed |
@@ -297,6 +298,7 @@ Start with `./box status`, then `./box logs`.
 | Setup stopped partway, or the Cloudflare sign-in timed out | Run `./box setup` again; it keeps what is done. |
 | The agent's browser tools fail to connect | The computer is asleep or off, Docker is not running, or agent access is off (`/box/agent` or `./box agent on`). |
 | The browser closed, for example after its last tab was closed | Nothing to do: it starts again by itself within a few seconds. |
+| The browser runs off the edges of the screen, after switching between a phone and a computer, or it stops responding | *Restart the browser* at `https://<address>/box/agent` (works on a phone), or `./box restart-browser`. It starts again sized to the screen, with its tabs. |
 | A blank window with only a back arrow, after *Add profile* or signing in to Chromium itself | Turn agent access off (and later on) to restart Chromium, then sign in on the website instead (Install, step 7). `./box update` brings the version that turns that option off. |
 | Google asks to verify, or refuses a sign-in | Sign in with agent access off, from the computer's usual network. |
 | An agent session does not show a new account's or service's tools | Claude Code reads `.mcp.json` only when a session starts. Ask the agent to call `box_status` and update `.mcp.json` from it, then start a new session. In a cloud session, the new session must start from a branch that has them, usually the default branch once merged. |
@@ -369,9 +371,9 @@ The box gives these to the agent itself, as the instructions of its `browser-box
 | `accounts/` | The accounts container: its image; `server.py`, which forwards each account's MCP calls to its provider with that account's token and finishes sign-ins; and `mock-google.py`, a stand-in for Google that the tests use |
 | `root/usr/bin/wrapped-chromium` | Keeps Chromium running with the persistent profile, starting it again whenever it closes (its last tab closed, a crash, or the access switch); debugging port on 127.0.0.1 only while agent access is on |
 | `root/etc/chromium/policies/managed/browser-box.json` | Turns off Chromium's own sign-in (sync) and *Add profile*; sets the download folder to the files folder |
-| `root/usr/bin/box-agent` | Turns agent access on or off (kept in the profile volume) and restarts Chromium to match |
+| `root/usr/bin/box-agent` | Turns agent access on or off (kept in the profile volume) and restarts Chromium to match; `restart` restarts Chromium alone |
 | `root/usr/bin/box-clean` | Deletes agent tool output, and with `--files` files-folder files, older than a number of days |
-| `root/usr/local/lib/box/helper.js` | The switch page at `/box/agent`, the `hand_to_person` and `box_status` tools at `/box/mcp`, and the files folder at `/box/files` |
+| `root/usr/local/lib/box/helper.js` | The page at `/box/agent` (agent access and the browser restart), the `hand_to_person` and `box_status` tools at `/box/mcp`, and the files folder at `/box/files` |
 | `root/etc/caddy/Caddyfile` | Front door: `/mcp`, `/box/mcp`, `/box/files`, `/box/boot-log`, and `/accounts/` need the MCP login, everything else the desktop login, each checked against its hash |
 | `root/custom-cont-init.d/` | Start-up steps: the per-start identity line, the front door's route to the accounts container and its sign-in callback, and the files folder |
 | `root/custom-services.d/` | Runs Caddy, Playwright MCP (only while agent access is on), the helper, and the daily cleanup of agent tool output |

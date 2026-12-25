@@ -2,7 +2,7 @@
 // socket that the browser inside the box cannot reach, and Caddy checks the
 // login first:
 //   /box/agent  people (desktop login): a page that turns agent access
-//               on or off, made for a phone
+//               on or off and restarts the browser, made for a phone
 //   /box/mcp    agents (MCP login): an MCP server with the rules for using
 //               the box and two tools: hand_to_person, and box_status, the
 //               box's accounts and the .mcp.json entries it expects
@@ -84,7 +84,7 @@ function page(state, note) {
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent access</title>
+<title>Browser box</title>
 <style>
   body { font: 17px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 28rem; padding: 1.5rem; }
   .state { font-size: 1.4rem; font-weight: 600; }
@@ -92,6 +92,7 @@ function page(state, note) {
            border: 1px solid #888; background: #f4f4f4; }
   .note { background: #eef6ee; padding: 0.6rem 0.8rem; border-radius: 0.4rem; }
   p.small { color: #555; font-size: 0.9rem; }
+  h2 { font-size: 1.2rem; margin-top: 2rem; }
 </style></head><body>
 <h1>Agent access</h1>
 ${note ? `<p class="note">${esc(note)}</p>` : ''}
@@ -103,8 +104,16 @@ ${note ? `<p class="note">${esc(note)}</p>` : ''}
   <input type="hidden" name="access" value="${on ? 'off' : 'on'}">
   <button type="submit">Turn agent access ${on ? 'off' : 'on'}</button>
 </form>
-<p class="small">Switching restarts the browser; its tabs reopen within a few seconds.
-<a href="/">Open the browser</a></p>
+<p class="small">Switching restarts the browser; its tabs reopen within a few seconds.</p>
+<h2>Restart the browser</h2>
+<p>Closes the browser and starts it again within a few seconds, with its tabs. Use it when the
+browser does not fit the screen, such as after switching between a phone and a computer, or
+when it stops responding. Unsaved form input is lost.</p>
+<form method="post" action="/box/agent">
+  <input type="hidden" name="restart" value="1">
+  <button type="submit">Restart the browser</button>
+</form>
+<p class="small"><a href="/">Open the browser</a></p>
 </body></html>`;
 }
 
@@ -116,13 +125,20 @@ const PAGE_HEADERS = {
 async function handleAgent(req, res) {
   if (req.method === 'GET') {
     const state = await agent('status');
-    const note = new URL(req.url, 'http://x').searchParams.get('switched') ? `Switched ${state}.` : '';
+    const query = new URL(req.url, 'http://x').searchParams;
+    const note = query.get('restarted') ? 'The browser is restarting; its tabs reopen within a few seconds.'
+      : query.get('switched') ? `Switched ${state}.` : '';
     return send(res, 200, 'text/html; charset=utf-8', page(state, note), PAGE_HEADERS);
   }
   if (req.method === 'POST') {
     if (!sameOrigin(req)) return send(res, 403, 'text/plain', 'Refused: this form only works from its own page.\n');
-    const access = new URLSearchParams(await readBody(req)).get('access');
-    if (access !== 'on' && access !== 'off') return send(res, 400, 'text/plain', 'access must be on or off\n');
+    const form = new URLSearchParams(await readBody(req));
+    if (form.get('restart') === '1') {
+      await agent('restart');
+      return send(res, 303, 'text/plain', 'Restarting.\n', { Location: '/box/agent?restarted=1' });
+    }
+    const access = form.get('access');
+    if (access !== 'on' && access !== 'off') return send(res, 400, 'text/plain', 'access must be on or off, or restart 1\n');
     await agent(access);
     return send(res, 303, 'text/plain', 'Switched.\n', { Location: '/box/agent?switched=1' });
   }
