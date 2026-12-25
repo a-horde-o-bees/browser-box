@@ -104,6 +104,7 @@ OUT="$(box_status)"; grep -q "http://localhost:${TEST_PORT}/box/mcp" <<<"${OUT}"
 STATUS="$(./box status)"; grep -q 'Agent access: *off' <<<"${STATUS}"
 ./box agent on
 STATUS="$(./box status)"; grep -q 'Agent access: *on' <<<"${STATUS}"
+OUT="$(./box restart-browser)"; grep -q "The browser restarts" <<<"${OUT}"
 ./box clean 14
 # Account MCP servers: an account; its made-up OAuth client pasted through
 # a pipe the way a person pastes it at the prompt, after a bad one is

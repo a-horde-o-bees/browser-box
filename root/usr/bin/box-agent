@@ -1,7 +1,8 @@
 #!/bin/bash
-# Turns agent access to the browser on or off, or says which it is.
-#   box-agent on | off | status
-# Used by ./box agent and by the switch page at /box/agent.
+# Turns agent access to the browser on or off, says which it is, or
+# restarts the browser.
+#   box-agent on | off | status | restart
+# Used by ./box agent and by the page at /box/agent.
 #
 # Off closes Chromium's debugging port, stops Playwright MCP, and closes
 # the account MCP servers' routes (see 55-box-accounts): Google has
@@ -14,10 +15,24 @@ STATE="${DIR}/agent-access"
 
 current() { cat "${STATE}" 2>/dev/null || echo on; }
 
+# Asks Chromium's main process (not its helpers, which carry --type=) to
+# close; wrapped-chromium sees the marker and starts it again at once,
+# sized to the screen, with its tabs.
+restart_chromium() {
+  mkdir -p "${DIR}"
+  touch "${DIR}/relaunch-chromium"
+  for pid in $(pgrep -x chromium || true); do
+    if ! grep -q -- '--type=' <<<"$(tr '\0' ' ' 2>/dev/null < "/proc/${pid}/cmdline")"; then
+      kill -TERM "${pid}" 2>/dev/null || true
+    fi
+  done
+}
+
 case "${1:-status}" in
   status) current; exit 0 ;;
+  restart) restart_chromium; echo "The browser restarts and reopens its tabs."; exit 0 ;;
   on|off) ;;
-  *) echo "usage: box-agent on|off|status" >&2; exit 2 ;;
+  *) echo "usage: box-agent on|off|status|restart" >&2; exit 2 ;;
 esac
 
 if [ "$(current)" = "$1" ]; then
@@ -31,13 +46,6 @@ mv -f "${STATE}.new" "${STATE}"
 # The front door refuses the account MCP servers while this exists.
 if [ "$1" = off ]; then touch "${DIR}/agent-off"; else rm -f "${DIR}/agent-off"; fi
 
-# Ask Chromium's main process (not its helpers, which carry --type=) to
-# close; wrapped-chromium sees the marker and starts it again.
-touch "${DIR}/relaunch-chromium"
-for pid in $(pgrep -x chromium || true); do
-  if ! grep -q -- '--type=' <<<"$(tr '\0' ' ' 2>/dev/null < "/proc/${pid}/cmdline")"; then
-    kill -TERM "${pid}" 2>/dev/null || true
-  fi
-done
+restart_chromium
 
 echo "Agent access is $1. The browser restarts and reopens its tabs."

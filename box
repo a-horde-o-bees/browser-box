@@ -6,6 +6,8 @@
 #   ./box up | down               start | stop (the browser profile is kept)
 #   ./box status                  containers, local and public checks, last boot
 #   ./box agent on|off            agent access (off while signing in to Google)
+#   ./box restart-browser         close the browser and start it again, with
+#                                 its tabs (also on the page at /box/agent)
 #   ./box new-secret desktop|mcp
 #                                 replace a lost or leaked desktop or MCP
 #                                 login (name which one)
@@ -642,6 +644,12 @@ cmd_agent() {
   compose exec -T -u abc browser box-agent "$1"
 }
 
+cmd_restart_browser() {
+  need_env; need_docker
+  [ -n "$(compose ps -q browser 2>/dev/null)" ] || die "The box is not running. Start it: ./box up"
+  compose exec -T -u abc browser box-agent restart
+}
+
 cmd_clean() {
   local days="${1:-14}" out
   need_env; need_docker
@@ -1050,6 +1058,7 @@ case "${1:-}" in
   down)        need_env; compose down; info "Stopped. The volumes are kept." ;;
   status)      cmd_status ;;
   agent)       shift; cmd_agent "$@" ;;
+  restart-browser) cmd_restart_browser ;;
   new-secret)  shift; cmd_new_secret "$@" ;;
   new-secrets) shift; cmd_new_secret "$@" ;;  # the earlier name, still accepted
   new-tunnel)  cmd_new_tunnel ;;
@@ -1058,5 +1067,5 @@ case "${1:-}" in
   clean)       shift; cmd_clean "$@" ;;
   account)     shift; cmd_account "$@" ;;
   accounts)    shift; cmd_account "$@" ;;  # the earlier name, still accepted
-  *)           sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *)           sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac; exit $?  # on this line: update may replace this file while it runs

@@ -322,6 +322,23 @@ docker exec -u abc "${NAME}" timeout 20 wrapped-chromium || fail "a second launc
 [ "$(docker exec "${NAME}" pgrep -fc 'bash /usr/bin/wrapped-chromium')" = 1 ] || fail "a second launch left two launchers"
 pass "Chromium closed: it starts again by itself, agents reach it, and a second launch starts no second launcher"
 
+# The restart button on the page at /box/agent.
+grep -q "Restart the browser" <<<"$(curl -s -u "box:${PASS}" "${URL}/box/agent")" || fail "the page has no restart button"
+[ "$(code -u "box:${PASS}" -X POST -H 'Origin: https://elsewhere.example' -d restart=1 "${URL}/box/agent")" = 403 ] \
+  || fail "the restart button accepts a form from another site"
+OLD="$(main_chromium)"
+[ "$(code -u "box:${PASS}" -X POST -H "Origin: ${URL}" -d restart=1 "${URL}/box/agent")" = 303 ] \
+  || fail "the restart button did not take the request"
+BACK=0
+for _ in $(seq 1 40); do
+  NEW="$(main_chromium || true)"
+  if [ -n "${NEW}" ] && [ "${NEW}" != "${OLD}" ] && debug_port_open; then BACK=1; break; fi
+  sleep 1
+done
+[ "${BACK}" = 1 ] || fail "the restart button did not restart Chromium"
+grep -q "Agent access is on" <<<"$(curl -s -u "box:${PASS}" "${URL}/box/agent")" || fail "restarting changed agent access"
+pass "restart button: same-site forms only, restarts Chromium, leaves agent access as it was"
+
 # The switch also applies after a restart that finds it off.
 docker exec "${NAME}" test ! -e /config/box/agent-off || fail "agent-off marker left while access is on"
 
